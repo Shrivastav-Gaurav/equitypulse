@@ -68,6 +68,7 @@ def load_index_membership(
         for row in session.scalars(
             select(IndexMembership).where(
                 IndexMembership.index_name == index_name,
+                IndexMembership.source == SOURCE,  # not T19's history rows
                 IndexMembership.date_to.is_(None),
             )
         )
@@ -120,11 +121,13 @@ def load_index_membership(
 
 
 def open_members(session: Session, index_name: str) -> set[str]:
-    """ISINs currently in `index_name` (open membership rows)."""
+    """ISINs currently in `index_name`: open rows from the index CSV, today's list."""
     return set(
         session.scalars(
             select(IndexMembership.isin).where(
-                IndexMembership.index_name == index_name, IndexMembership.date_to.is_(None)
+                IndexMembership.index_name == index_name,
+                IndexMembership.source == SOURCE,
+                IndexMembership.date_to.is_(None),
             )
         )
     )

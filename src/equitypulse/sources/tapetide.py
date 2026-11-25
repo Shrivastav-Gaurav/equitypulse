@@ -256,6 +256,10 @@ def call_tool(
             payload = caller(tool, arguments)
             break
         except Exception as exc:
+            tool_errors = [e for e in _leaves(exc) if isinstance(e, TapetideError)]
+            if tool_errors and len(tool_errors) == len(_leaves(exc)):
+                # The MCP client's task group wraps tool errors; surface the error itself.
+                raise tool_errors[0] from exc
             if attempt == MAX_ATTEMPTS or not _is_retryable(exc):
                 raise
             log.warning("Tapetide %s attempt %d failed (%s); retrying", tool, attempt, exc)

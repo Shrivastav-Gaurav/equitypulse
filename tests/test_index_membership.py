@@ -154,3 +154,48 @@ def test_a_reclassified_stock_gets_the_new_sector(db_session: Session) -> None:
     )
     assert result.sector_updated == 1
     assert db_session.get(Security, "INE154A01025").sector == "Diversified"
+
+
+def test_a_refresh_leaves_tapetide_history_rows_alone(db_session: Session) -> None:
+    """T19 spells share the table; the CSV refresh must neither close nor count them."""
+    from equitypulse.index_load import open_members
+
+    db_session.add(Security(isin="INE202B01012", symbol="DHFL", name="DHFL", series="",
+                            status="UNKNOWN_OR_DELISTED", source="TAPETIDE", as_of=DATE1))
+    db_session.flush()
+    db_session.add(IndexMembership(index_name="NIFTY500", isin="INE202B01012",
+                                   date_from=dt.date(2011, 10, 10), date_to=None,
+                                   source="TAPETIDE"))
+    db_session.flush()
+    load_index_membership(db_session, "NIFTY500", fetch=_fetch, as_of=DATE1, now=_NOW)
+    result = load_index_membership(db_session, "NIFTY500", fetch=_fetch, as_of=DATE2, now=_NOW)
+    assert result.removed == 0
+    tapetide = db_session.scalar(select(IndexMembership).where(
+        IndexMembership.source == "TAPETIDE"))
+    assert tapetide.date_to is None
+    assert "INE202B01012" not in open_members(db_session, "NIFTY500")
+
+
+# ── archived constituent lists (Internet Archive captures) ────────────────────
+
+
+def test_archived_lists_are_parsed_snapshotted_and_dated_in_ist(db_session: Session) -> None:
+    from equitypulse.db.models import Snapshot
+    from equitypulse.sources.indices import load_archived_lists
+
+    calls: list[str] = []
+
+    def fetch(url: str) -> str:
+        calls.append(url)
+        return NIFTY500_CSV
+
+    captures = [("20240207233933", "https://www.niftyindices.com/IndexConstituent/x.csv")]
+    first = load_archived_lists(db_session, captures=captures, fetch=fetch)
+    again = load_archived_lists(db_session, captures=captures, fetch=fetch)
+    (day,) = first
+    assert day == dt.date(2024, 2, 8)  # 23:39 UTC is the next morning in India
+    assert first == again and len(first[day]) == 10 and "INE002A01018" in first[day]
+    assert calls == ["https://web.archive.org/web/20240207233933id_/"
+                     "https://www.niftyindices.com/IndexConstituent/x.csv"]
+    assert db_session.scalar(select(Snapshot.source).where(Snapshot.entity == "20240207233933")) \
+        == "WAYBACK"

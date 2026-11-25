@@ -34,6 +34,9 @@ def main(
     """EquityPulse: personal Indian-equity trade planner."""
 
 
+HISTORY_UNIVERSE = "NIFTY500_HISTORY"
+
+
 @app.command()
 def backfill(
     from_date: dt.date = typer.Option(  # noqa: B008
@@ -43,7 +46,9 @@ def backfill(
         ..., "--to", formats=["%Y-%m-%d"], help="End date (inclusive)"
     ),
     universe: str = typer.Option(  # noqa: B008
-        None, "--universe", help="Only load current members of this index, e.g. NIFTY500"
+        None, "--universe",
+        help=f"Only load current members of this index, e.g. NIFTY500; {HISTORY_UNIVERSE}: "
+        "every ISIN with a Nifty 500 spell in the T19 history",
     ),
     refresh: bool = typer.Option(
         False, "--refresh", help="Re-download dates already loaded (upsert; unchanged rows skip)"
@@ -72,8 +77,13 @@ def backfill(
             raise typer.Exit(1) from None
 
         members = None
-        if universe:
+        if universe == HISTORY_UNIVERSE:
+            from equitypulse.index_history import history_members
+
+            members = history_members(session, "NIFTY500")  # every past and present member
+        elif universe:
             members = open_members(session, universe)
+        if universe:
             if not members:
                 typer.echo(f"No members loaded for index {universe}.", err=True)
                 raise typer.Exit(1)
@@ -234,6 +244,95 @@ def coverage(
         )
     if report.unexplained:
         raise typer.Exit(1)
+
+
+@app.command("index-levels")
+def index_levels(
+    from_date: dt.date = typer.Option(  # noqa: B008
+        ..., "--from", formats=["%Y-%m-%d"], help="Start date (inclusive)"
+    ),
+    to_date: dt.date = typer.Option(  # noqa: B008
+        ..., "--to", formats=["%Y-%m-%d"], help="End date (inclusive)"
+    ),
+) -> None:
+    """Nifty 500 and India VIX daily closes from NSE's all-indices file (regime-gate inputs)."""
+    import time
+
+    from equitypulse.calendar import NseCalendar
+    from equitypulse.config import get_settings
+    from equitypulse.db.session import session_factory
+    from equitypulse.index_levels import load_index_levels
+    from equitypulse.sources.indices import fetch_index_close
+
+    delay = get_settings().nse_request_delay_seconds
+
+    def fetch(day: dt.date) -> str:
+        time.sleep(delay)
+        return fetch_index_close(day)
+
+    with session_factory()() as session:
+        cal = NseCalendar.from_session(session)
+        days = [from_date + dt.timedelta(days=i) for i in range((to_date - from_date).days + 1)]
+        result = load_index_levels(session, [d for d in days if cal.is_trading_day(d)],
+                                   fetch=fetch, progress=typer.echo)
+    typer.echo(f"Index levels: loaded {result.loaded} days, already loaded "
+               f"{result.already_loaded}, failed {len(result.failed)}")
+    for d in result.failed:
+        typer.echo(f"  failed {d}", err=True)
+    if result.failed:
+        raise typer.Exit(1)
+
+
+@app.command("membership-check")
+def membership_check() -> None:
+    """Compare Tapetide's Nifty 500 history with archived constituent lists (T19 check)."""
+    from equitypulse.db.session import session_factory
+    from equitypulse.index_history import cross_check
+    from equitypulse.sources.indices import load_archived_lists
+
+    with session_factory()() as session:
+        lists = load_archived_lists(session)
+        session.commit()
+        symbols = {i: s for members in lists.values() for i, s in members.items()}
+        rows = cross_check(session, {d: set(m) for d, m in lists.items()})
+    for r in rows:
+        missing = ", ".join(sorted(symbols.get(i, i) for i in r.missing))
+        typer.echo(f"{r.date}: archived {r.archived}, Tapetide {r.tapetide}, uncertain "
+                   f"{r.uncertain}, missing {len(r.missing)}, extra {len(r.extra)}"
+                   + (f"\n  missing: {missing}" if missing else ""))
+
+
+@app.command("index-history")
+def index_history(
+    since: dt.date = typer.Option(  # noqa: B008
+        ..., "--since", formats=["%Y-%m-%d"],
+        help="First day of this run: responses fetched on or after it are reused",
+    ),
+    max_rank: int = typer.Option(900, "--max-rank", help="AMFI rank that makes a candidate"),
+) -> None:
+    """T19: Nifty 500 membership spells from Tapetide for every candidate, within the budget.
+    Safe to re-run daily until it reports nothing left."""
+    from equitypulse.db.session import session_factory
+    from equitypulse.index_history import history_candidates, load_index_history
+    from equitypulse.sources.amfi import load_ranks
+
+    with session_factory()() as session:
+        ranks = load_ranks(session)
+        session.commit()
+        candidates = history_candidates(session, ranks, max_rank=max_rank)
+        typer.echo(f"{len(candidates)} candidates, {len(ranks)} AMFI lists, rank <= {max_rank}")
+        result = load_index_history(session, candidates, since=since, progress=typer.echo)
+    typer.echo(
+        f"Index history: {result.fetched} fetched, {result.cached} reused, {result.calls} calls, "
+        f"{result.members_found} with Nifty 500 spells, {result.remaining} left, "
+        f"{len(result.not_found)} not found, {len(result.errors)} errors"
+    )
+    if result.not_found:
+        typer.echo(f"  not found (membership unknown): {', '.join(result.not_found)}")
+    for isin, err in result.errors.items():
+        typer.echo(f"  error {isin}: {err}")
+    if result.remaining or result.errors:
+        raise typer.Exit(2)
 
 
 @app.command("ic-smoke")

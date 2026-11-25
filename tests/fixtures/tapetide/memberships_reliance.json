@@ -1,0 +1,41 @@
+{
+ "symbol": "RELIANCE",
+ "data": [
+  {
+   "index_slug": "nifty-50",
+   "index_name": "Nifty 50",
+   "state": null,
+   "member_since": "2006-11-08",
+   "member_through": "2026-11-24",
+   "current": true,
+   "joined_before_coverage": true,
+   "last_absent_before": null,
+   "first_absent_after": null,
+   "join_basis": "censored",
+   "exit_basis": null
+  },
+  {
+   "index_slug": "nifty-500",
+   "index_name": "Nifty 500",
+   "state": null,
+   "member_since": "2010-01-02",
+   "member_through": "2026-11-24",
+   "current": true,
+   "joined_before_coverage": true,
+   "last_absent_before": null,
+   "first_absent_after": null,
+   "join_basis": "censored",
+   "exit_basis": null
+  }
+ ],
+ "meta": {
+  "count": 2,
+  "has_more": false,
+  "next_cursor": null,
+  "date": null,
+  "coverage_from": "2006-11-08",
+  "answerable_through": "2026-11-24",
+  "date_status": null,
+  "out_of_coverage_indices": []
+ }
+}

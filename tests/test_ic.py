@@ -106,3 +106,94 @@ def test_every_section_of_a_biased_report_carries_the_label(
     headings = [ln for ln in text.splitlines() if ln.startswith("#")]
     assert headings and all("SURVIVORSHIP-BIASED" in h for h in headings)
     assert "Verdict" in text and "TEST [SURVIVORSHIP-BIASED]" in text
+
+
+# ── Newey-West, overlapping windows, point-in-time universe, regimes, variant ─
+
+
+def test_newey_west_t_matches_a_hand_computation() -> None:
+    from equitypulse.research.ic import newey_west_t
+
+    x = [1.0, 2.0, 3.0, 4.0]
+    # mean 2.5; gamma0 = 1.25; gamma1 = 0.3125; weight 1/2 -> var(mean) = 1.5625 / 4
+    assert newey_west_t(x, lags=1) == pytest.approx(2.5 / 0.625)
+    assert newey_west_t(x, lags=0) == pytest.approx(2.5 / (1.25 / 4) ** 0.5)
+
+
+def test_newey_west_shrinks_t_when_ics_are_autocorrelated() -> None:
+    from equitypulse.research.ic import newey_west_t
+
+    smooth = [0.05 + 0.04 * np.sin(i / 3) for i in range(60)]  # neighbours alike
+    assert newey_west_t(smooth, lags=5) < newey_west_t(smooth, lags=0)
+
+
+def test_overlapping_summaries_use_every_month_with_horizon_lags(db_session: Session) -> None:
+    from equitypulse.research.ic import summarise_overlapping
+
+    members = _seed(db_session)
+    study = run_ic_study(db_session, _universe(members), dt.date(2019, 1, 1), WINDOW_END,
+                         holdout=WINDOW_END)
+    plain = {s.horizon: s for s in summarise(study) if s.factor == "pct_momentum"}
+    over = {s.horizon: s for s in summarise_overlapping(study) if s.factor == "pct_momentum"}
+    assert set(over) == {"3m", "6m"}
+    assert over["3m"].evaluation == "monthly, overlapping (Newey-West, 2 lags)"
+    assert over["6m"].evaluation == "monthly, overlapping (Newey-West, 5 lags)"
+    assert over["3m"].periods > plain["3m"].periods
+    assert over["3m"].mean_ic > 0.3
+
+
+def test_a_point_in_time_universe_scores_only_members_of_each_date(db_session: Session) -> None:
+    members = sorted(_seed(db_session))
+    cut = dt.date(2020, 6, 30)
+
+    def on(d: dt.date) -> frozenset[str]:
+        return frozenset(members if d >= cut else members[:30])
+
+    study = run_ic_study(db_session, Universe(name="PIT", members=on, survivorship_biased=False),
+                         dt.date(2019, 1, 1), WINDOW_END, holdout=WINDOW_END)
+    full = run_ic_study(db_session, _universe(frozenset(members)), dt.date(2019, 1, 1),
+                        WINDOW_END, holdout=WINDOW_END)
+
+    def counts(st):
+        r = st.records
+        return r[(r["factor"] == "pct_momentum") & (r["horizon"] == "1m")].set_index("date")["n"]
+
+    pit, everyone = counts(study), counts(full)
+    assert set(pit[pit.index < cut]) == {30}
+    assert pit[pit.index >= cut].equals(everyone[everyone.index >= cut])
+    assert study.member_counts[max(study.member_counts.index)] == 40
+
+
+def test_records_carry_the_regime_state_and_split_by_it(db_session: Session) -> None:
+    from equitypulse.research.ic import by_regime
+
+    members = _seed(db_session)
+    regimes = {d: ("risk_off" if d.month in (3, 4) else "normal")
+               for d in _days(FIRST, WINDOW_END)}
+    study = run_ic_study(db_session, _universe(members), dt.date(2019, 1, 1), WINDOW_END,
+                         holdout=WINDOW_END, regimes=regimes)
+    assert set(study.records["regime"]) == {"risk_off", "normal"}
+    split = by_regime(study, "pct_momentum", "1m")
+    assert set(split.index) == {"risk_off", "normal"}
+    assert split["periods"].sum() == len(study.records[
+        (study.records["factor"] == "pct_momentum") & (study.records["horizon"] == "1m")
+        & study.records["ic"].notna()])
+
+
+def test_a_date_with_no_regime_state_is_labelled_unknown(db_session: Session) -> None:
+    members = _seed(db_session)
+    study = run_ic_study(db_session, _universe(members), dt.date(2019, 1, 1), WINDOW_END,
+                         holdout=WINDOW_END, regimes={})
+    assert set(study.records["regime"]) == {"unknown"}
+
+
+def test_the_vol_scaled_momentum_variant_is_scored_but_research_only(db_session: Session) -> None:
+    from equitypulse.research.ic import FACTORS, VARIANTS
+
+    members = _seed(db_session)
+    study = run_ic_study(db_session, _universe(members), dt.date(2019, 1, 1), WINDOW_END,
+                         holdout=WINDOW_END)
+    assert VARIANTS == ("pct_momentum_volscaled",) and VARIANTS[0] not in FACTORS
+    variant = {s.horizon: s for s in summarise(study, factors=VARIANTS)}
+    assert variant["1m"].mean_ic > 0.3
+    assert all(s.factor in FACTORS for s in summarise(study))  # the gate never sees it

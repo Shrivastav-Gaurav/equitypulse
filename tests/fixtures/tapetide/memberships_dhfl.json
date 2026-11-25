@@ -1,0 +1,28 @@
+{
+ "symbol": "DHFL",
+ "data": [
+  {
+   "index_slug": "nifty-500",
+   "index_name": "Nifty 500",
+   "state": null,
+   "member_since": "2011-10-10",
+   "member_through": "2020-06-25",
+   "current": false,
+   "joined_before_coverage": false,
+   "last_absent_before": "2011-10-09",
+   "first_absent_after": "2020-06-26",
+   "join_basis": "announced",
+   "exit_basis": "announced"
+  }
+ ],
+ "meta": {
+  "count": 1,
+  "has_more": false,
+  "next_cursor": null,
+  "date": null,
+  "coverage_from": "2006-11-08",
+  "answerable_through": "2026-11-25",
+  "date_status": null,
+  "out_of_coverage_indices": []
+ }
+}

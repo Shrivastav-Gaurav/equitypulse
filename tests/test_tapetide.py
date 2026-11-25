@@ -246,6 +246,14 @@ def test_tool_error_not_retried(db_session: Session) -> None:
     assert len(calls) == 1
 
 
+def test_tool_error_inside_exception_group_surfaces_as_tapetide_error(db_session: Session) -> None:
+    """The MCP client's task group wraps a tool error; callers must still be able to catch it."""
+    caller, calls = _flaky([ExceptionGroup("tg", [TapetideError("Stock not found: X")])])
+    with pytest.raises(TapetideError, match="Stock not found"):
+        _call(db_session, caller)
+    assert len(calls) == 1
+
+
 def test_gives_up_after_max_attempts(db_session: Session) -> None:
     caller, calls = _flaky([_status_error(500)] * 5)
     with pytest.raises(httpx.HTTPStatusError):

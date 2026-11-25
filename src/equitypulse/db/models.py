@@ -190,11 +190,15 @@ class Surveillance(Base):
 
 
 class IndexMembership(Base):
-    """Open membership has `date_to` NULL; a refresh closes it rather than deleting it."""
+    """Open membership has `date_to` NULL; a refresh closes it rather than deleting it.
+
+    Two sources write here: the monthly index CSV (today's members, opened on the load date)
+    and Tapetide's history (whole spells, T19). Readers pick one by `source`; the key includes
+    it so the two never collide on a start date."""
 
     __tablename__ = "index_membership"
     __table_args__ = (
-        UniqueConstraint("index_name", "isin", "date_from"),
+        UniqueConstraint("index_name", "isin", "date_from", "source"),
         CheckConstraint("date_to IS NULL OR date_to >= date_from", name="valid_range"),
     )
 
@@ -204,6 +208,41 @@ class IndexMembership(Base):
     date_from: Mapped[dt.date]
     date_to: Mapped[dt.date | None]
     source: Mapped[str] = mapped_column(String(32))
+    fetched_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
+
+
+class MembershipBracket(Base):
+    """Dates on which a stock's membership is unknown: between the last day it was seen absent
+    and the day it was seen in (or the reverse on exit), a spell the source flags with a
+    state, or an index the source cannot answer for it. Never member, never non-member."""
+
+    __tablename__ = "membership_brackets"
+    __table_args__ = (
+        UniqueConstraint("index_name", "isin", "date_from", "reason", "source"),
+        CheckConstraint("date_to >= date_from", name="valid_range"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    index_name: Mapped[str] = mapped_column(String(64))
+    isin: Mapped[str] = mapped_column(ISIN, _isin_fk(), index=True)
+    date_from: Mapped[dt.date]
+    date_to: Mapped[dt.date]
+    reason: Mapped[str] = mapped_column(String(32))
+    source: Mapped[str] = mapped_column(String(32))
+    fetched_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
+
+
+class IndexCoverage(Base):
+    """The dates a source's membership history can answer for: from the start of its record
+    to the earliest `answerable_through` among the responses loaded (a stock fetched on an
+    earlier day says nothing about later days)."""
+
+    __tablename__ = "index_coverage"
+
+    index_name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source: Mapped[str] = mapped_column(String(32), primary_key=True)
+    coverage_from: Mapped[dt.date | None]
+    answerable_through: Mapped[dt.date | None]
     fetched_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
 
 

@@ -9,15 +9,20 @@ Each CSV has columns: Company Name, Industry, Symbol, Series, ISIN Code
 """
 
 import csv
+import datetime as dt
 import io
 import re
 import time
 from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from pydantic import BaseModel, ConfigDict
 
 from equitypulse.sources.nse import BROWSER_HEADERS, RETRYABLE_STATUS, NseFetchError, NseFormatError
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 _BASE_URL = "https://niftyindices.com/IndexConstituent"
 
@@ -115,3 +120,112 @@ def parse_index_csv(text: str, index_name: str) -> list[IndexConstituent]:
     if not rows:
         raise NseFormatError(f"{index_name} constituent CSV is empty")
     return rows
+
+
+# ── daily index closes ────────────────────────────────────────────────────────
+# NSE's end-of-day file of every index, one per trading day, verified 2026-11-25 from
+# 2018-04-02 to 2026-11-20:
+#   https://nsearchives.nseindia.com/content/indices/ind_close_all_DDMMYYYY.csv
+# Columns: Index Name, Index Date (DD-MM-YYYY), Open/High/Low/Closing Index Value, ...
+
+INDEX_CLOSE_SOURCE = "NSE_INDICES"
+INDEX_CLOSE_NAMES = {"nifty 500": "NIFTY500", "india vix": "INDIAVIX"}  # file name -> ours
+
+
+def INDEX_CLOSE_URL(date: dt.date) -> str:  # noqa: N802
+    return f"https://nsearchives.nseindia.com/content/indices/ind_close_all_{date:%d%m%Y}.csv"
+
+
+def fetch_index_close(date: dt.date, **kw: Any) -> str:
+    from equitypulse.sources.nse import _fetch_with_retry
+
+    return _fetch_with_retry(INDEX_CLOSE_URL(date), label=f"index closes {date}", **kw).text
+
+
+def parse_index_close(text: str, date: dt.date) -> dict[str, float]:
+    """Closing values of the indices in INDEX_CLOSE_NAMES. Raises NseFormatError if the file
+    is for another date or lacks one of them: a partial day is never stored."""
+    out: dict[str, float] = {}
+    for row in csv.DictReader(io.StringIO(text)):
+        name = INDEX_CLOSE_NAMES.get((row.get("Index Name") or "").strip().lower())
+        if name is None:
+            continue
+        try:
+            row_date = dt.datetime.strptime(row["Index Date"].strip(), "%d-%m-%Y").date()
+            close = float(row["Closing Index Value"])
+        except (KeyError, ValueError) as exc:
+            raise NseFormatError(f"index closes {date}: bad row for {name}: {exc}") from exc
+        if row_date != date:
+            raise NseFormatError(f"index closes {date}: {name} row is dated {row_date}")
+        if close <= 0:
+            raise NseFormatError(f"index closes {date}: {name} close {close}")
+        out[name] = close
+    missing = sorted(set(INDEX_CLOSE_NAMES.values()) - set(out))
+    if missing:
+        raise NseFormatError(f"index closes {date}: no row for {', '.join(missing)}")
+    return out
+
+
+# ── archived constituent lists ────────────────────────────────────────────────
+# Independent point-in-time Nifty 500 lists: the Internet Archive's captures of the
+# constituent CSV (found with its CDX index on 2026-11-25). Used only to check Tapetide's
+# membership history, never as the history itself.
+
+WAYBACK_SOURCE = "WAYBACK"
+ARCHIVED_NIFTY500: list[tuple[str, str]] = [
+    ("20181004105632", "http://www.niftyindices.com:80/IndexConstituent/ind_nifty500list.csv"),
+    ("20190201175107", "http://niftyindices.com/IndexConstituent/ind_nifty500list.csv"),
+    ("20200725142023", "https://www1.nseindia.com/content/indices/ind_nifty500list.csv"),
+    ("20220504103923", "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"),
+    ("20221009160959", "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"),
+    ("20230404164710", "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"),
+    ("20240207233933", "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv"),
+    ("20240226224931", "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"),
+    ("20250616113621", "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv"),
+    ("20250815235304", "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv"),
+    ("20260107050129", "https://niftyindices.com/IndexConstituent/ind_nifty500list.csv"),
+    ("20260502114023", "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv"),
+    ("20260827161651", "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv"),
+    ("20261009150703", "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv"),
+]
+_IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+
+
+def _fetch_archived(url: str) -> str:
+    with httpx.Client(headers=BROWSER_HEADERS, timeout=120, follow_redirects=True) as http:
+        r = http.get(url)
+        r.raise_for_status()
+        return r.text
+
+
+def load_archived_lists(
+    session: "Session",
+    *,
+    captures: list[tuple[str, str]] = ARCHIVED_NIFTY500,
+    fetch: Callable[[str], str] = _fetch_archived,
+) -> dict[dt.date, dict[str, str]]:
+    """{IST capture date: {ISIN: symbol}}, each capture snapshotted once and reused."""
+    import json
+
+    from sqlalchemy import select
+
+    from equitypulse.db.models import Snapshot
+    from equitypulse.snapshots import store_snapshot
+
+    out: dict[dt.date, dict[str, str]] = {}
+    for ts, original in captures:
+        captured = dt.datetime.strptime(ts, "%Y%m%d%H%M%S").replace(tzinfo=dt.UTC)
+        day = captured.astimezone(_IST).date()
+        row = session.scalar(select(Snapshot).where(
+            Snapshot.source == WAYBACK_SOURCE, Snapshot.entity == ts).limit(1))
+        if row is not None:
+            out[day] = json.loads(row.payload_json)
+            continue
+        listed = parse_index_csv(fetch(f"https://web.archive.org/web/{ts}id_/{original}"),
+                                 "NIFTY500")
+        members = {c.isin: c.symbol for c in listed}
+        store_snapshot(session, source=WAYBACK_SOURCE, endpoint="ind_nifty500list", entity=ts,
+                       as_of=day, payload=members, fetched_at=captured)
+        session.flush()
+        out[day] = members
+    return out

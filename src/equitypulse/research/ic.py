@@ -8,7 +8,13 @@ horizon from D's close to the close h trading days later. Per date and horizon:
   - decile spread: mean forward return of the top decile minus the bottom decile;
   - top decile minus the equal-weight universe.
 1m and 10d are evaluated on every month-end; 3m and 6m on non-overlapping formation dates
-(every 3rd / 6th month-end), so their months are independent.
+(every 3rd / 6th month-end), so their months are independent, and also on every month-end with
+Newey-West t-statistics (horizon months - 1 lags), which keeps all the data and corrects for the
+overlap. Each record carries the regime-gate state of its formation date.
+
+The universe is asked for its members on each formation date, so a point-in-time universe
+scores only that date's members. A report-only variant scales the momentum returns by trailing
+126-day volatility; it is reported beside the gate, never used by it.
 
 The universe is a parameter. A universe built from today's index members is survivorship-
 biased: every output then carries that label. The study refuses any window that ends after the
@@ -17,7 +23,7 @@ start of the locked holdout, and reads no price dated after the window end.
 
 import datetime as dt
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict
@@ -27,12 +33,15 @@ from sqlalchemy.orm import Session
 from equitypulse.adjust import adjusted_prices, chain_as_of
 from equitypulse.db.models import CorporateAction, Security, TradingCalendar
 from equitypulse.factors.cross_section import cross_section, security_inputs
+from equitypulse.factors.momentum import RETURN_DAYS
 from equitypulse.factors.ranking import sector_percentiles
 
 HORIZON_DAYS = {"1m": 21, "3m": 63, "6m": 126, "10d": 10}
 RESEARCH_ONLY = ("10d",)
 NON_OVERLAP_STEP = {"1m": 1, "3m": 3, "6m": 6, "10d": 1}  # in month-ends
 FACTORS = ("pct_momentum", "pct_volume_delivery")
+VARIANTS = ("pct_momentum_volscaled",)  # report-only: never part of the gate
+VOL_DAYS = 126
 BAR_MEAN_IC = 0.02
 BAR_POSITIVE = 0.60
 MIN_STOCKS = 30
@@ -90,6 +99,7 @@ class ICStudy(BaseModel):
     gates: Gates
     records: pd.DataFrame  # one row per formation date x horizon x factor
     eligible_counts: pd.Series  # formation date -> eligible stocks
+    member_counts: pd.Series  # formation date -> universe members that date
 
 
 def run_ic_study(
@@ -101,26 +111,30 @@ def run_ic_study(
     holdout: dt.date,
     gates: Gates = Gates(),  # noqa: B008
     horizons: dict[str, int] = HORIZON_DAYS,
+    regimes: Mapping[dt.date, str] | None = None,
 ) -> ICStudy:
+    """`regimes`: regime-gate state per date (see equitypulse.regime); a formation date with
+    no state is labelled "unknown"."""
     guard_window(end, holdout)
     calendar = sorted(session.scalars(select(TradingCalendar.date).where(
         TradingCalendar.is_trading_day.is_(True), TradingCalendar.date <= end,
     )))
-    members = sorted(universe.members(end))
-    sectors = pd.Series({
-        isin: (sec.sector if (sec := session.get(Security, isin)) and sec.sector else "UNKNOWN")
-        for isin in members
-    })
-    panel = _load_panel(session, members, start, end, gates)
-
     in_window = [d for d in calendar if start <= d <= end]
     month_ends = [d for d, nxt in zip(in_window, [*in_window[1:], None], strict=True)
                   if nxt is None or nxt.month != d.month]
+    members_on = {d: universe.members(d) for d in month_ends}
+    members = sorted(set().union(*members_on.values())) if month_ends else []
+    sectors = pd.Series({
+        isin: (sec.sector if (sec := session.get(Security, isin)) and sec.sector else "UNKNOWN")
+        for isin in members
+    }, dtype=object)
+    panel = _load_panel(session, members, start, end, gates)
+
     position = {d: i for i, d in enumerate(calendar)}
     records, counts = [], {}
     for d in month_ends:
         rows = {isin: frame.loc[d] for isin, frame in panel.items()
-                if d in frame.index and bool(frame.at[d, "eligible"])}
+                if isin in members_on[d] and d in frame.index and bool(frame.at[d, "eligible"])}
         counts[d] = len(rows)
         if len(rows) < MIN_STOCKS:
             continue
@@ -129,20 +143,35 @@ def run_ic_study(
         numeric = [c for c in today.columns if c not in flags]
         today[numeric] = today[numeric].astype(float)
         today[flags] = today[flags].astype(bool)
-        factors = cross_section(today, sectors.reindex(today.index))
+        day_sectors = sectors.reindex(today.index)
+        factors = cross_section(today, day_sectors)
+        factors["pct_momentum_volscaled"] = _vol_scaled_momentum(today, day_sectors)
+        regime = (regimes or {}).get(d, "unknown")
         for horizon, days in horizons.items():
             i = position[d] + days
             if i >= len(calendar):
                 continue  # the forward window would pass the window end
             exit_day = calendar[i]
             fwd = pd.Series({isin: _forward_return(panel[isin], d, exit_day) for isin in rows})
-            for factor in FACTORS:
-                records.append(_score(d, horizon, factor, factors[factor], fwd, sectors))
+            for factor in (*FACTORS, *VARIANTS):
+                rec = _score(d, horizon, factor, factors[factor], fwd, sectors)
+                records.append(rec | {"regime": regime})
     return ICStudy(
         universe=universe.label, survivorship_biased=universe.survivorship_biased,
         start=start, end=end, holdout=holdout, gates=gates,
         records=pd.DataFrame(records), eligible_counts=pd.Series(counts, dtype=float),
+        member_counts=pd.Series({d: len(m) for d, m in members_on.items()}, dtype=float),
     )
+
+
+def _vol_scaled_momentum(today: pd.DataFrame, sectors: pd.Series) -> pd.Series:
+    """Momentum with each return input divided by trailing daily-return volatility, so a
+    steady riser outranks a jumpy one with the same return. The other inputs are unchanged."""
+    scaled = today.copy()
+    vol = scaled["vol_126"].where(scaled["vol_126"] > 0)
+    for column in RETURN_DAYS:
+        scaled[column] = scaled[column] / vol
+    return cross_section(scaled, sectors)["pct_momentum"]
 
 
 def _load_panel(session: Session, isins: list[str], start: dt.date, end: dt.date,
@@ -170,6 +199,7 @@ def _load_panel(session: Session, isins: list[str], start: dt.date, end: dt.date
             & (history >= gates.min_history_days)
         )
         inputs["close"] = d["close"]
+        inputs["vol_126"] = d["close"].pct_change().rolling(VOL_DAYS, min_periods=VOL_DAYS).std()
         panel[isin] = inputs
     return panel
 
@@ -227,31 +257,86 @@ def evaluation_rows(records: pd.DataFrame, factor: str, horizon: str) -> pd.Data
     return rows.iloc[::step]
 
 
-def summarise(study: ICStudy) -> list[Summary]:
+def _summary(rows: pd.DataFrame, factor: str, horizon: str, evaluation: str,
+             t_stat: float) -> Summary:
+    ic = rows["ic"]
+    mean, pos = float(ic.mean()), float((ic > 0).mean())
+    return Summary(
+        factor=factor, horizon=horizon, evaluation=evaluation, periods=len(rows),
+        mean_ic=mean, pct_positive=pos, t_stat=t_stat,
+        mean_spread=float(rows["spread"].mean()),
+        mean_top_minus_ew=float(rows["top_minus_ew"].mean()),
+        top_growth=float((1 + rows["top_ret"].fillna(0)).prod() - 1),
+        ew_growth=float((1 + rows["ew_ret"].fillna(0)).prod() - 1),
+        passes=mean > BAR_MEAN_IC and pos >= BAR_POSITIVE,
+        research_only=horizon in RESEARCH_ONLY or factor in VARIANTS,
+    )
+
+
+def summarise(study: ICStudy, factors: Sequence[str] = FACTORS) -> list[Summary]:
+    """The gate's view: 1m and 10d monthly, 3m and 6m on non-overlapping dates."""
     out = []
-    for factor in FACTORS:
+    for factor in factors:
         for horizon in study.records["horizon"].unique():
             rows = evaluation_rows(study.records, factor, horizon)
             if rows.empty:
                 continue
             ic = rows["ic"]
             sd = ic.std(ddof=1)
-            mean = float(ic.mean())
-            pos = float((ic > 0).mean())
+            t = float(ic.mean() / sd * math.sqrt(len(rows))) if sd and len(rows) > 1 else 0.0
             step = NON_OVERLAP_STEP[horizon]
-            out.append(Summary(
-                factor=factor, horizon=horizon,
-                evaluation="monthly" if step == 1 else f"non-overlapping (every {step} months)",
-                periods=len(rows), mean_ic=mean, pct_positive=pos,
-                t_stat=float(mean / sd * math.sqrt(len(rows))) if sd and len(rows) > 1 else 0.0,
-                mean_spread=float(rows["spread"].mean()),
-                mean_top_minus_ew=float(rows["top_minus_ew"].mean()),
-                top_growth=float((1 + rows["top_ret"].fillna(0)).prod() - 1),
-                ew_growth=float((1 + rows["ew_ret"].fillna(0)).prod() - 1),
-                passes=mean > BAR_MEAN_IC and pos >= BAR_POSITIVE,
-                research_only=horizon in RESEARCH_ONLY,
-            ))
+            evaluation = "monthly" if step == 1 else f"non-overlapping (every {step} months)"
+            out.append(_summary(rows, factor, horizon, evaluation, t))
     return out
+
+
+def summarise_overlapping(study: ICStudy, factors: Sequence[str] = FACTORS) -> list[Summary]:
+    """3m and 6m on every month-end: consecutive ICs share most of their forward window, so
+    the t-statistic uses Newey-West errors with (horizon months - 1) lags."""
+    out = []
+    for factor in factors:
+        for horizon, step in NON_OVERLAP_STEP.items():
+            if step == 1:
+                continue
+            rows = _monthly_rows(study.records, factor, horizon)
+            if rows.empty:
+                continue
+            lags = step - 1
+            out.append(_summary(rows, factor, horizon,
+                                f"monthly, overlapping (Newey-West, {lags} lags)",
+                                newey_west_t(rows["ic"].tolist(), lags=lags)))
+    return out
+
+
+def newey_west_t(values: Sequence[float], *, lags: int) -> float:
+    """t-statistic of the mean with Bartlett-weighted autocovariances up to `lags`."""
+    x = pd.Series(values, dtype=float).dropna().to_numpy()
+    n = len(x)
+    if n < 2:
+        return 0.0
+    dev = x - x.mean()
+    var = float(dev @ dev) / n
+    for lag in range(1, min(lags, n - 1) + 1):
+        var += 2 * (1 - lag / (lags + 1)) * float(dev[lag:] @ dev[:-lag]) / n
+    return float(x.mean() / math.sqrt(var / n)) if var > 0 else 0.0
+
+
+def _monthly_rows(records: pd.DataFrame, factor: str, horizon: str) -> pd.DataFrame:
+    rows = records[(records["factor"] == factor) & (records["horizon"] == horizon)]
+    return rows.dropna(subset=["ic"]).sort_values("date")
+
+
+def by_regime(study: ICStudy, factor: str, horizon: str) -> pd.DataFrame:
+    """IC by the regime-gate state of the formation date, over every month-end (for 3m and
+    6m the months overlap: t uses Newey-West with horizon months - 1 lags)."""
+    rows = _monthly_rows(study.records, factor, horizon)
+    lags = NON_OVERLAP_STEP[horizon] - 1
+    return pd.DataFrame({
+        state: {"periods": len(g), "mean_ic": g["ic"].mean(),
+                "pct_positive": (g["ic"] > 0).mean(), "mean_spread": g["spread"].mean(),
+                "t_stat": newey_west_t(g["ic"].tolist(), lags=lags)}
+        for state, g in rows.groupby("regime")
+    }).T
 
 
 def by_year(study: ICStudy, factor: str, horizon: str) -> pd.DataFrame:
