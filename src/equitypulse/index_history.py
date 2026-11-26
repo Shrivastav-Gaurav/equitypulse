@@ -35,6 +35,7 @@ from equitypulse.sources.tapetide import (
     SOURCE,
     BudgetExceededError,
     TapetideError,
+    TapetideQuotaError,
     call_tool,
 )
 
@@ -271,6 +272,7 @@ class HistoryRunResult(BaseModel):
     remaining: int = 0
     members_found: int = 0
     budget_stopped: bool = False
+    quota_stopped: bool = False  # Tapetide refused (its quota, not ours): resume next run
     not_found: list[str] = Field(default_factory=list)  # unknown to Tapetide: status unknown
     errors: dict[str, str] = Field(default_factory=dict)
 
@@ -319,7 +321,10 @@ def load_index_history(
     **kw: Any,
 ) -> HistoryRunResult:
     """Fetch and store each ISIN's spells, committing after each so a run can stop at the
-    budget and resume another day. `since` is the run's first day: responses fetched on or
+    budget and resume another day.
+    Tapetide's own quota or rate-limit refusal stops it the same way (it is no answer about
+    the stock, so it is never stored as not found).
+    `since` is the run's first day: responses fetched on or
     after it are reused. A tool error for one stock is recorded and the run moves on; any
     other error (network, auth) stops it, so an outage cannot burn the budget stock by stock.
     A stock Tapetide does not know is stored as such and listed in `not_found`: its membership
@@ -330,6 +335,11 @@ def load_index_history(
         for n, isin in enumerate(todo):
             try:
                 payload, calls = fetch_memberships(session, isin, since=since, now=now, **kw)
+            except TapetideQuotaError as exc:
+                result.quota_stopped, result.remaining = True, len(todo) - n
+                ctx.note = f"Tapetide quota reached with {result.remaining} left"
+                progress(f"{ctx.note}: {exc}")
+                break
             except BudgetExceededError as exc:
                 result.budget_stopped, result.remaining = True, len(todo) - n
                 progress(f"stopped at the budget with {result.remaining} left: {exc}")
@@ -366,6 +376,6 @@ def load_index_history(
         ctx.rows_in = result.fetched + result.cached
         ctx.rows_written = result.members_found
         ctx.anomaly_count = len(result.errors)
-        ctx.degraded = bool(result.errors) or result.budget_stopped
+        ctx.degraded = bool(result.errors) or result.budget_stopped or result.quota_stopped
     session.commit()
     return result

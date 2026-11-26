@@ -133,6 +133,7 @@ class AuditContext:
         self.stale_count = 0
         self.anomaly_count = 0
         self.degraded = False
+        self.note: str | None = None  # why a DEGRADED run is degraded, kept as its error text
 
     def __enter__(self) -> "AuditContext":
         begin_audit(
@@ -171,6 +172,7 @@ class AuditContext:
             job=self.job,
             source=self.source,
             status=status,
+            error=self.note if self.degraded else None,
             rows_in=self.rows_in,
             rows_written=self.rows_written,
             stale_count=self.stale_count,

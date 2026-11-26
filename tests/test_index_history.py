@@ -14,6 +14,7 @@ from equitypulse.db.models import (
     IndexMembership,
     MembershipBracket,
     Security,
+    Snapshot,
 )
 from equitypulse.index_history import (
     OutOfCoverageError,
@@ -335,3 +336,47 @@ def test_history_members_are_every_isin_with_a_spell_or_bracket(db_session):
     run(db_session, [DHFL, RELIANCE, NEWCO], FakeTapetide({DHFL: dhfl(), RELIANCE: reliance(),
                                                           NEWCO: fuzzy}))
     assert history_members(db_session, "NIFTY500") == {DHFL, RELIANCE, NEWCO}
+
+
+# ── Tapetide's own quota ──────────────────────────────────────────────────────
+
+
+def _http_429() -> Exception:
+    import httpx
+
+    request = httpx.Request("POST", "https://mcp.example/mcp")
+    return httpx.HTTPStatusError("429 Too Many Requests", request=request,
+                                 response=httpx.Response(429, request=request))
+
+
+@pytest.mark.parametrize("refusal", [
+    "tool_error_quota", "tool_error_rate_limit", "http_429",
+])
+def test_tapetide_quota_stops_the_run_and_leaves_the_rest_for_the_next(db_session, refusal):
+    from equitypulse.sources.tapetide import TapetideError
+
+    error = {
+        "tool_error_quota": TapetideError(
+            "Tapetide tool 'get_stock_index_memberships' returned an error: Daily quota "
+            "exceeded for your plan. Stock not found checks are not performed."),
+        "tool_error_rate_limit": TapetideError("returned an error: Rate LIMIT reached"),
+        "http_429": _http_429(),
+    }[refusal]
+    fake = FakeTapetide({DHFL: dhfl(), RELIANCE: error, NEWCO: payload("NEWCO")})
+    said: list[str] = []
+    result = run(db_session, [DHFL, RELIANCE, NEWCO], fake, progress=said.append)
+
+    assert (result.fetched, result.remaining, result.quota_stopped) == (1, 2, True)
+    assert (result.not_found, result.errors) == ([], {})  # never recorded as not found
+    assert len(fake.calls) == 2  # no retry, and no call for the stock after it
+    assert any("Tapetide quota reached" in m for m in said)
+    stored = db_session.scalars(select(Snapshot.entity).where(Snapshot.source == "TAPETIDE"))
+    assert list(stored) == [DHFL]
+    audit = db_session.scalars(select(DataAudit).where(DataAudit.job == "index_history")
+                               .order_by(DataAudit.id.desc())).first()
+    assert audit.status == "DEGRADED" and "Tapetide quota reached" in (audit.error or "")
+
+    fake.answers[RELIANCE] = reliance()
+    nxt = load_index_history(db_session, [DHFL, RELIANCE, NEWCO], since=SINCE,
+                             now=NOW + dt.timedelta(days=1), _mcp_caller=fake, _budget=400)
+    assert (nxt.cached, nxt.fetched, nxt.remaining, nxt.quota_stopped) == (1, 2, 0, False)

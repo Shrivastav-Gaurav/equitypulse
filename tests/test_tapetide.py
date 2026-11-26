@@ -224,11 +224,26 @@ def test_retries_inside_exception_group(db_session: Session) -> None:
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize("code", [400, 401, 403, 404, 429])
+@pytest.mark.parametrize("code", [400, 401, 403, 404])
 def test_never_retries_4xx(db_session: Session, code: int) -> None:
     caller, calls = _flaky([_status_error(code)])
     with pytest.raises(httpx.HTTPStatusError):
         _call(db_session, caller)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("error", [
+    _status_error(429),
+    ExceptionGroup("tg", [_status_error(429)]),
+    TapetideError("returned an error: monthly quota exceeded"),
+])
+def test_tapetides_quota_is_a_budget_stop_and_never_retried(db_session: Session, error) -> None:
+    from equitypulse.sources.tapetide import BudgetExceededError, TapetideQuotaError
+
+    caller, calls = _flaky([error])
+    with pytest.raises(TapetideQuotaError, match="Tapetide quota reached") as raised:
+        _call(db_session, caller)
+    assert isinstance(raised.value, BudgetExceededError)
     assert len(calls) == 1
 
 

@@ -398,6 +398,8 @@ def index_history(
         f"{result.members_found} with Nifty 500 spells, {result.remaining} left, "
         f"{len(result.not_found)} not found, {len(result.errors)} errors"
     )
+    if result.quota_stopped:
+        typer.echo(f"  Tapetide quota reached: {result.remaining} left for the next run")
     if result.not_found:
         typer.echo(f"  not found (membership unknown): {', '.join(result.not_found)}")
     for isin, err in result.errors.items():

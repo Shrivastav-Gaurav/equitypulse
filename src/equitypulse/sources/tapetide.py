@@ -14,6 +14,7 @@ import datetime as dt
 import hashlib
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from typing import Any
@@ -37,6 +38,13 @@ class BudgetExceededError(RuntimeError):
 
 class TapetideError(RuntimeError):
     """The MCP call failed or returned an unexpected response."""
+
+
+class TapetideQuotaError(BudgetExceededError):
+    """Tapetide itself refused: its quota or rate limit is reached (HTTP 429, or an error
+    mentioning limit/quota/exceeded). A BudgetExceededError, so every loop that stops at our
+    budget also stops here: each further call would be refused too, and Tapetide's reset time
+    is not ours. Never evidence about the entity asked for (not "not found")."""
 
 
 # ── budget guard ──────────────────────────────────────────────────────────────
@@ -200,6 +208,18 @@ def _leaves(exc: BaseException) -> list[BaseException]:
     return [exc]
 
 
+_QUOTA_WORDS = re.compile(r"limit|quota|exceeded", re.IGNORECASE)
+
+
+def _is_quota(exc: BaseException) -> bool:
+    for leaf in _leaves(exc):
+        if isinstance(leaf, _STATUS_ERRORS) and leaf.response.status_code == 429:
+            return True
+        if _QUOTA_WORDS.search(str(leaf)):
+            return True
+    return False
+
+
 def _is_retryable(exc: BaseException) -> bool:
     """Network errors and 5xx are transient. Any 4xx (bad request, auth, rate limit) or a
     tool-level error is not: retrying would burn budget for the same answer."""
@@ -256,6 +276,8 @@ def call_tool(
             payload = caller(tool, arguments)
             break
         except Exception as exc:
+            if _is_quota(exc):
+                raise TapetideQuotaError(f"Tapetide quota reached: {exc}"[:500]) from exc
             tool_errors = [e for e in _leaves(exc) if isinstance(e, TapetideError)]
             if tool_errors and len(tool_errors) == len(_leaves(exc)):
                 # The MCP client's task group wraps tool errors; surface the error itself.
