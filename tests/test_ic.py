@@ -108,6 +108,37 @@ def test_every_section_of_a_biased_report_carries_the_label(
     assert "Verdict" in text and "TEST [SURVIVORSHIP-BIASED]" in text
 
 
+def test_a_point_in_time_report_has_every_section_and_the_gate_check_4_verdict(
+    db_session: Session, tmp_path: Path
+) -> None:
+    from equitypulse.membership_merge import ListAgreement
+    from equitypulse.research.report import MembershipNote
+
+    members = _seed(db_session)
+    regimes = {d: ("risk_off" if d.month in (3, 4) else "normal")
+               for d in _days(FIRST, LAST_DATA)}
+    study = run_ic_study(db_session, _universe(members, biased=False), dt.date(2019, 1, 1),
+                         WINDOW_END, holdout=WINDOW_END, regimes=regimes)
+    note = MembershipNote(
+        agreement=[ListAgreement(date=dt.date(2019, 2, 1), listed=501, tapetide=480,
+                                 uncertain=3, both=478, overlap=478 / 501,
+                                 missing=[("INE013A01015", "unknown")], extra=["X"])],
+        names={"INE013A01015": "RELCAPITAL"}, disagreements=24,
+        uncertain_excluded={dt.date(2020, 1, 31): 2}, not_found=["INE013A01015"],
+        sector_unknown=7, members_total=900)
+    path = tmp_path / "pit.md"
+    write_report(study, path, generated=dt.date(2026, 11, 28), membership=note)
+    text = path.read_text(encoding="utf-8")
+    headings = [ln for ln in text.splitlines() if ln.startswith("#")]
+    assert headings and all("point-in-time" in h for h in headings)
+    assert "SURVIVORSHIP-BIASED" not in text
+    assert "Gate check 4" in text and "Momentum: PASS" in text
+    assert "Newey-West" in text and "risk_off" in text
+    assert "report-only" in text and "Volatility-scaled momentum" in text
+    assert "| 2019-02-01 | 501 | 480 | 478 | 95.4% |" in text and "RELCAPITAL" in text
+    assert "7 of 900" in text  # sector UNKNOWN count
+
+
 # ── Newey-West, overlapping windows, point-in-time universe, regimes, variant ─
 
 

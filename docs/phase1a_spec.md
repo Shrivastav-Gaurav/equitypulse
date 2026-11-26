@@ -101,7 +101,7 @@ reads it.
 | Corporate actions (split/bonus) | NSE corporate-actions data | Free; ratios parsed to factors. Tapetide `get_adjustment_factors` only to cross-check a sample |
 | ISIN changes | Bhavcopy: same symbol, same issuer code (ISIN characters 3–7), consecutive dates | Rule exists (Phase 0 gate); 17 links found. A symbol match alone is never enough (symbols are recycled) |
 | Symbol changes | NSE symbol-change list (verify URL and columns) | Fills `symbol_history` with past symbols, so link detection also catches an ISIN change made before a rename (ACUTAAS: ISIN changed 2025-04-25 while still AMIORG) |
-| Historical Nifty 500 membership | Tapetide `get_stock_index_memberships`: one call per stock, every membership spell with join and exit dates (and the dates bounding each) | Candidates = current Nifty 500 + every ISIN ranked ≤ 900 in any of AMFI's 16 half-yearly average-market-cap lists, Dec 2018 to Jun 2026 (one call per ISIN chain; ≤ 650 missed 4 of the 16 known-bad stocks). Queried by ISIN. A stock Tapetide does not know is recorded as not found: membership unknown, not "never". Checked against 14 archived constituent lists (Internet Archive, 2018–2026) with `ep membership-check`. `meta.coverage_from` is recorded per index; a spell whose join or exit is `uncertain`, or a date `out_of_coverage`, is never treated as member or non-member |
+| Historical Nifty 500 membership | **Primary:** the 14 archived official constituent lists (Internet Archive captures of `ind_nifty500list.csv`, Oct 2018 → Oct 2026). **Between list dates:** Tapetide `get_stock_index_memberships`, one call per stock, every membership spell with join and exit dates (and the dates bounding each). Merged by the rule under "Point-in-time membership rule" below | Candidates = current Nifty 500 + every ISIN ranked ≤ 900 in any of AMFI's 16 half-yearly average-market-cap lists, Dec 2018 to Jun 2026 (one call per ISIN chain; ≤ 650 missed 4 of the 16 known-bad stocks). Queried by ISIN. A stock Tapetide does not know is recorded as not found: membership unknown, not "never". Checked against 14 archived constituent lists (Internet Archive, 2018–2026) with `ep membership-check`. `meta.coverage_from` is recorded per index; a spell whose join or exit is `uncertain`, or a date `out_of_coverage`, is never treated as member or non-member |
 | Index levels, TRI, India VIX | niftyindices.com / NSE archives | Verify the endpoint; Tapetide `get_index_history` / `get_india_vix` as fallback |
 | Fundamentals, ratios | Tapetide `get_financials` with `section` (quarterly, profit_loss, balance_sheet, cash_flow, ratios) and `from` / `to` / `as_of`: up to 60 periods per call, paged with `meta.next_to`, each period with its point-in-time `availability.available_from` | `get_batch_financials` is for comparisons only (max 12 periods). `available_from` is the filing date; a period without one is lagged to quarter end + 45 days (Q4: + 60), the SEBI results deadlines |
 | Lender metrics | Tapetide `get_lender_metrics` | Banks covered from 2022, NBFCs from 2021. CASA and capital adequacy (CRAR) are not available |
@@ -264,6 +264,35 @@ End-of-day data cannot show the order of moves inside a day, so the backtest is 
   backtest output that uses fundamentals states this caveat next to its results.
 - Index membership spells marked `uncertain`, and dates outside an index's `coverage_from`, are
   neither member nor non-member: the stock is left out of that date's universe and counted.
+
+### Point-in-time membership rule
+
+Research reads the merged history (`index_membership` source `PIT_MERGED`, built by
+`ep membership-merge`). It covers the first list date to the last; other dates are refused.
+Stocks are compared on latest-ISIN terms. On each date D:
+
+1. **D is a list date:** a stock on that list is a member; a stock not on it is not. The archived
+   list wins over Tapetide.
+2. **D lies between list dates L1 < D < L2.** Tapetide *agrees* for a stock in that gap when, on
+   both L1 and L2, its status matches the list (member if listed, non-member if not; an
+   uncertain bracket on a list date counts as agreeing). A stock Tapetide does not know never
+   agrees.
+   - Tapetide agrees: Tapetide's status on D (member, non-member or uncertain), so its exact
+     join and exit dates are used.
+   - On both lists, Tapetide does not agree: a member throughout, unless Tapetide shows a proven
+     exit: it matches the list on L1 or on L2 and is a definite non-member on D.
+   - On L1 only: a member until the next reconstitution after L1, a non-member from it.
+   - On L2 only: a non-member until the last reconstitution on or before L2, a member from it.
+   - On neither: a non-member.
+3. **Reconstitutions** are the semi-annual reviews, effective on the last NSE trading day of
+   March and of September. Mid-period replacements (mergers, delistings) are only known
+   through Tapetide.
+4. Every list-date disagreement is written to `data_audit` (job `membership_disagreement`, one
+   row per stock and list date, `as_of` = the list date): listed but not a Tapetide member
+   (Tapetide non-member or unknown), or a Tapetide member not on the list.
+5. `ep membership-check` reports, per list date: members per source, the overlap (listed and
+   Tapetide members ÷ listed), and the listed names missing from Tapetide. Every IC or backtest
+   result on the point-in-time universe prints this agreement next to its verdict.
 
 ## Phase 1a gate (all must pass)
 

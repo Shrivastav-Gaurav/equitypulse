@@ -168,8 +168,8 @@ def parse_index_close(text: str, date: dt.date) -> dict[str, float]:
 
 # ── archived constituent lists ────────────────────────────────────────────────
 # Independent point-in-time Nifty 500 lists: the Internet Archive's captures of the
-# constituent CSV (found with its CDX index on 2026-11-25). Used only to check Tapetide's
-# membership history, never as the history itself.
+# constituent CSV (found with its CDX index on 2026-11-25). The primary point-in-time source
+# on their dates (membership_merge.py); Tapetide's spells fill the dates between them.
 
 WAYBACK_SOURCE = "WAYBACK"
 ARCHIVED_NIFTY500: list[tuple[str, str]] = [
@@ -198,13 +198,18 @@ def _fetch_archived(url: str) -> str:
         return r.text
 
 
-def load_archived_lists(
+ARCHIVED_ENDPOINT = "ind_nifty500list_csv"  # raw CSV; an earlier ISIN->symbol form is ignored
+
+
+def load_archived_constituents(
     session: "Session",
     *,
     captures: list[tuple[str, str]] = ARCHIVED_NIFTY500,
     fetch: Callable[[str], str] = _fetch_archived,
-) -> dict[dt.date, dict[str, str]]:
-    """{IST capture date: {ISIN: symbol}}, each capture snapshotted once and reused."""
+) -> dict[dt.date, list[IndexConstituent]]:
+    """{IST capture date: constituents with their Industry}. Each capture's raw CSV is
+    snapshotted once and parsed from the snapshot thereafter. Every missing capture is fetched
+    before anything is written, so no write lock is held across network calls."""
     import json
 
     from sqlalchemy import select
@@ -212,20 +217,40 @@ def load_archived_lists(
     from equitypulse.db.models import Snapshot
     from equitypulse.snapshots import store_snapshot
 
-    out: dict[dt.date, dict[str, str]] = {}
+    texts: dict[str, str] = {}
+    for ts, _original in captures:
+        row = session.scalar(select(Snapshot).where(
+            Snapshot.source == WAYBACK_SOURCE, Snapshot.endpoint == ARCHIVED_ENDPOINT,
+            Snapshot.entity == ts).limit(1))
+        if row is not None:
+            texts[ts] = json.loads(row.payload_json)["csv"]
+    fetched: dict[str, str] = {}
+    for ts, original in captures:
+        if ts not in texts:
+            text = fetch(f"https://web.archive.org/web/{ts}id_/{original}")
+            parse_index_csv(text, "NIFTY500")  # refuse a bad capture before storing any
+            fetched[ts] = text
+    out: dict[dt.date, list[IndexConstituent]] = {}
     for ts, original in captures:
         captured = dt.datetime.strptime(ts, "%Y%m%d%H%M%S").replace(tzinfo=dt.UTC)
         day = captured.astimezone(_IST).date()
-        row = session.scalar(select(Snapshot).where(
-            Snapshot.source == WAYBACK_SOURCE, Snapshot.entity == ts).limit(1))
-        if row is not None:
-            out[day] = json.loads(row.payload_json)
-            continue
-        listed = parse_index_csv(fetch(f"https://web.archive.org/web/{ts}id_/{original}"),
-                                 "NIFTY500")
-        members = {c.isin: c.symbol for c in listed}
-        store_snapshot(session, source=WAYBACK_SOURCE, endpoint="ind_nifty500list", entity=ts,
-                       as_of=day, payload=members, fetched_at=captured)
-        session.flush()
-        out[day] = members
+        if ts in fetched:
+            store_snapshot(session, source=WAYBACK_SOURCE, endpoint=ARCHIVED_ENDPOINT,
+                           entity=ts, as_of=day,
+                           payload={"url": f"https://web.archive.org/web/{ts}id_/{original}",
+                                    "csv": fetched[ts]},
+                           fetched_at=captured)
+        out[day] = parse_index_csv(texts.get(ts) or fetched[ts], "NIFTY500")
+    session.flush()
     return out
+
+
+def load_archived_lists(
+    session: "Session",
+    *,
+    captures: list[tuple[str, str]] = ARCHIVED_NIFTY500,
+    fetch: Callable[[str], str] = _fetch_archived,
+) -> dict[dt.date, dict[str, str]]:
+    """{IST capture date: {ISIN: symbol}}."""
+    return {d: {c.isin: c.symbol for c in cs} for d, cs in
+            load_archived_constituents(session, captures=captures, fetch=fetch).items()}

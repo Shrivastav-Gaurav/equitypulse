@@ -1,6 +1,7 @@
 """`ep` command-line entry point."""
 
 import datetime as dt
+from typing import Any
 
 import typer
 
@@ -79,8 +80,12 @@ def backfill(
         members = None
         if universe == HISTORY_UNIVERSE:
             from equitypulse.index_history import history_members
+            from equitypulse.membership_merge import MERGED
 
-            members = history_members(session, "NIFTY500")  # every past and present member
+            # Every past and present member: Tapetide's spells and the merged history (which
+            # adds listed stocks Tapetide does not know, such as RELCAPITAL).
+            members = (history_members(session, "NIFTY500")
+                       | history_members(session, "NIFTY500", source=MERGED))
         elif universe:
             members = open_members(session, universe)
         if universe:
@@ -283,23 +288,89 @@ def index_levels(
         raise typer.Exit(1)
 
 
+def _reconstitution_days(session: Any) -> tuple[list[dt.date], list[dt.date]]:
+    from equitypulse.calendar import NseCalendar
+    from equitypulse.membership_merge import reconstitution_dates
+
+    cal = NseCalendar.from_session(session)
+    days = [cal.start + dt.timedelta(n) for n in range((cal.end - cal.start).days + 1)]
+    trading = [d for d in days if cal.is_trading_day(d)]
+    return trading, reconstitution_dates(trading)
+
+
+def _print_agreement(rows: Any, names: dict[str, str]) -> None:
+    typer.echo("list date    listed  Tapetide  both  uncertain  overlap  missing  extra")
+    for r in rows:
+        typer.echo(f"{r.date}  {r.listed:6d}  {r.tapetide:8d}  {r.both:4d}  {r.uncertain:9d}  "
+                   f"{r.overlap:6.1%}  {len(r.missing):7d}  {len(r.extra):5d}")
+    for r in rows:
+        if r.missing:
+            listed = ", ".join(f"{names.get(i, i)}{'' if t == 'non' else '?'}"
+                               for i, t in r.missing)
+            typer.echo(f"  {r.date} missing from Tapetide ({len(r.missing)}; ? = unknown to "
+                       f"Tapetide): {listed}")
+
+
 @app.command("membership-check")
 def membership_check() -> None:
-    """Compare Tapetide's Nifty 500 history with archived constituent lists (T19 check)."""
+    """Per archived Nifty 500 list: members per source, overlap and the names Tapetide misses."""
     from equitypulse.db.session import session_factory
-    from equitypulse.index_history import cross_check
+    from equitypulse.membership_merge import TapetideStatus, agreement, latest_lists
     from equitypulse.sources.indices import load_archived_lists
 
     with session_factory()() as session:
-        lists = load_archived_lists(session)
+        symbols = load_archived_lists(session)
         session.commit()
-        symbols = {i: s for members in lists.values() for i, s in members.items()}
-        rows = cross_check(session, {d: set(m) for d, m in lists.items()})
-    for r in rows:
-        missing = ", ".join(sorted(symbols.get(i, i) for i in r.missing))
-        typer.echo(f"{r.date}: archived {r.archived}, Tapetide {r.tapetide}, uncertain "
-                   f"{r.uncertain}, missing {len(r.missing)}, extra {len(r.extra)}"
-                   + (f"\n  missing: {missing}" if missing else ""))
+        lists, names = latest_lists(session, symbols)
+        rows = agreement(lists, TapetideStatus.from_session(session))
+    _print_agreement(rows, names)
+
+
+@app.command("membership-merge")
+def membership_merge() -> None:
+    """Rebuild the point-in-time Nifty 500 (archived lists primary, Tapetide between them)."""
+    from equitypulse.db.session import session_factory
+    from equitypulse.membership_merge import build_merged, latest_lists
+    from equitypulse.sources.indices import load_archived_lists
+
+    with session_factory()() as session:
+        symbols = load_archived_lists(session)
+        trading, recon = _reconstitution_days(session)
+        result = build_merged(session, symbols, trading, recon)
+        session.commit()
+        _lists, names = latest_lists(session, symbols)
+    _print_agreement(result.agreement, names)
+    by_kind: dict[str, int] = {}
+    for x in result.disagreements:
+        by_kind[x.kind] = by_kind.get(x.kind, 0) + 1
+    typer.echo(f"Merged: {result.members} ISINs, {result.spells} member spells, "
+               f"{result.uncertain_runs} uncertain runs; {len(result.disagreements)} list-date "
+               f"disagreements logged to data_audit {by_kind}")
+
+
+@app.command("sector-fill")
+def sector_fill() -> None:
+    """Sectors for past members without one, from the archived lists' Industry column."""
+    from equitypulse.db.session import session_factory
+    from equitypulse.index_history import history_members, latest_isin
+    from equitypulse.membership_merge import MERGED
+    from equitypulse.sector_fill import fill_sectors
+    from equitypulse.sources.indices import load_archived_constituents
+
+    with session_factory()() as session:
+        lists = load_archived_constituents(session)
+        isins = (history_members(session, "NIFTY500")
+                 | history_members(session, "NIFTY500", source=MERGED))
+        result = fill_sectors(session, lists, isins, latest=latest_isin(session))
+        session.commit()
+    typer.echo(f"Sectors: {result.filled} filled, {result.already} already had one, "
+               f"{len(result.unknown)} left UNKNOWN of {len(isins)} past and present members")
+    for old, new in sorted(result.mapping.items()):
+        typer.echo(f"  mapped {old!r} -> {new!r}")
+    for old, counts in sorted(result.ambiguous.items()):
+        typer.echo(f"  ambiguous {old!r}: {counts}")
+    if result.unknown:
+        typer.echo(f"  UNKNOWN: {', '.join(result.unknown)}")
 
 
 @app.command("index-history")
@@ -373,6 +444,86 @@ def ic_smoke(
             f"periods {s.periods:3}  {'PASS' if s.passes else 'fail'}"
         )
     typer.echo(f"Report: {path} (SURVIVORSHIP-BIASED)")
+
+
+@app.command("ic")
+def ic(
+    from_date: dt.date = typer.Option(  # noqa: B008
+        dt.date(2019, 1, 1), "--from", formats=["%Y-%m-%d"], help="Window start"
+    ),
+    to_date: dt.date = typer.Option(  # noqa: B008
+        dt.date(2025, 11, 1), "--to", formats=["%Y-%m-%d"], help="Window end (<= holdout start)"
+    ),
+    out: str = typer.Option("docs/research/pit_ic_price_factors.md", "--out"),
+) -> None:
+    """Price-factor IC on the point-in-time Nifty 500 (merged history), with Newey-West 3m/6m,
+    the regime split and the vol-scaled variant; verdict against gate check 4. No Tapetide."""
+    from pathlib import Path
+
+    from equitypulse.calendar import today_ist
+    from equitypulse.db.models import Security
+    from equitypulse.db.session import session_factory
+    from equitypulse.index_history import history_members, members_on
+    from equitypulse.membership_merge import (
+        DISAGREEMENT_JOB,
+        MERGED,
+        TapetideStatus,
+        agreement,
+        latest_lists,
+    )
+    from equitypulse.regime import stored_regime_states
+    from equitypulse.research.ic import Universe, holdout_start, run_ic_study
+    from equitypulse.research.report import MembershipNote, write_report
+    from equitypulse.sources.indices import load_archived_lists
+
+    today = today_ist()
+    uncertain: dict[dt.date, int] = {}
+    with session_factory()() as session:
+
+        def pit(d: dt.date) -> frozenset[str]:
+            got = members_on(session, "NIFTY500", d, source=MERGED)
+            uncertain[d] = len(got.uncertain)
+            return got.members
+
+        universe = Universe(name="NIFTY500 point-in-time (archived lists + Tapetide)",
+                            members=pit, survivorship_biased=False)
+        study = run_ic_study(session, universe, from_date, to_date, holdout=holdout_start(today),
+                             regimes=stored_regime_states(session, to_date))
+        symbols = load_archived_lists(session)
+        lists, names = latest_lists(session, symbols)
+        rows = agreement(lists, TapetideStatus.from_session(session))
+        from sqlalchemy import func, select
+
+        from equitypulse.db.models import DataAudit, Snapshot
+
+        last_merge = session.scalar(select(func.max(DataAudit.started_at)).where(
+            DataAudit.job == DISAGREEMENT_JOB))
+        disagreements = session.scalar(select(func.count()).select_from(DataAudit).where(
+            DataAudit.job == DISAGREEMENT_JOB, DataAudit.started_at == last_merge)) or 0
+        not_found = sorted(session.scalars(select(Snapshot.entity).where(
+            Snapshot.source == "TAPETIDE", Snapshot.endpoint == "get_stock_index_memberships",
+            Snapshot.payload_json.like('%"not_found"%'))))
+        everyone = (history_members(session, "NIFTY500")
+                    | history_members(session, "NIFTY500", source=MERGED))
+        no_sector = sum(1 for i in everyone
+                        if not ((sec := session.get(Security, i)) and sec.sector))
+        for i in everyone:
+            if i not in names and (sec := session.get(Security, i)):
+                names[i] = sec.symbol
+    note = MembershipNote(agreement=rows, names=names, disagreements=disagreements,
+                          uncertain_excluded={d: n for d, n in uncertain.items() if n},
+                          not_found=not_found, sector_unknown=no_sector,
+                          members_total=len(everyone))
+    path = Path(out)
+    summaries = write_report(study, path, generated=today, membership=note)
+    study.records.assign(universe=study.universe).to_csv(
+        path.with_name(path.stem + "_point-in-time.csv"), index=False)
+    for s in summaries:
+        typer.echo(
+            f"{s.factor:20} {s.horizon:4} IC {s.mean_ic:+.3f}  positive {s.pct_positive:.0%}  "
+            f"t {s.t_stat:+.2f}  periods {s.periods:3}  {'PASS' if s.passes else 'fail'}"
+        )
+    typer.echo(f"Report: {path} (point-in-time)")
 
 
 @app.command()

@@ -19,7 +19,9 @@ def _sqlite_on_connect(dbapi_connection: Any, _record: Any) -> None:
     try:
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA journal_mode=WAL")
-        cursor.execute("PRAGMA busy_timeout=5000")
+        # Unattended jobs (T19, index levels, backfill) can overlap; a writer waits up to 30 s
+        # for another's commit rather than crashing after 5 s.
+        cursor.execute("PRAGMA busy_timeout=30000")
     finally:
         cursor.close()
 
