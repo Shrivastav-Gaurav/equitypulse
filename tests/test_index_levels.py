@@ -92,3 +92,22 @@ def test_the_average_uses_closes_up_to_and_including_the_day_only():
     vix = [30.0] * 201
     days, n500, v = _levels(closes, vix)
     assert regime_states(days, n500, v)[days[199]] == REGIME_RISK_OFF
+
+
+# NSE wrote 2023-04-06, -10 and -11 month-first (excerpt of ind_close_all_06042023.csv; the
+# VIX value is illustrative).
+MONTH_FIRST = (
+    "Index Name,Index Date,Open Index Value,High Index Value,Low Index Value,"
+    "Closing Index Value,Points Change,Change(%),Volume,Turnover (Rs. Cr.),P/E,P/B,Div Yield\n"
+    "Nifty 500,04-06-2023,14701.1,14786,14673.7,14759.2,49.8,0.34,-,-,-,-,-\n"
+    "India VIX,04-06-2023,12.5,12.9,11.8,12.1,-0.3,-2.4,-,-,-,-,-\n"
+)
+
+
+def test_parse_accepts_a_month_first_date_only_when_it_is_the_requested_day():
+    assert parse_index_close(MONTH_FIRST, dt.date(2023, 4, 6)) == {
+        "NIFTY500": 14759.2,
+        "INDIAVIX": 12.1,
+    }
+    with pytest.raises(NseFormatError, match="date"):
+        parse_index_close(MONTH_FIRST, dt.date(2023, 4, 7))

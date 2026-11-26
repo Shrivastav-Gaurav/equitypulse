@@ -151,10 +151,15 @@ def parse_index_close(text: str, date: dt.date) -> dict[str, float]:
         if name is None:
             continue
         try:
-            row_date = dt.datetime.strptime(row["Index Date"].strip(), "%d-%m-%Y").date()
+            raw_date = row["Index Date"].strip()
+            row_date = dt.datetime.strptime(raw_date, "%d-%m-%Y").date()
             close = float(row["Closing Index Value"])
         except (KeyError, ValueError) as exc:
             raise NseFormatError(f"index closes {date}: bad row for {name}: {exc}") from exc
+        if row_date != date and raw_date == f"{date:%m-%d-%Y}":
+            # NSE wrote some files month-first (2023-04-06, -10, -11). The file is fetched by
+            # its date, so a swapped date that is exactly that day is the same day, not another.
+            row_date = date
         if row_date != date:
             raise NseFormatError(f"index closes {date}: {name} row is dated {row_date}")
         if close <= 0:
