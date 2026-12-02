@@ -45,6 +45,11 @@ regime gate exactly as specified. **It continues only if the primary fails.**
   history: MINDTREE, delisted in 2022, starts at Sep 2018 and is missing Jun 2019. If former
   members are much thinner, the IC is reported both with and without the thin years.
 - Every output that uses fundamentals states the restatement look-ahead caveat.
+- **Benchmarks** (`benchmarks.benchmark_tri`, added 2026-12-02):
+  - Nifty 500 TRI is always shown alongside any other benchmark.
+  - Nifty500 Value 50 launched on 2018-10-24 (NSE factsheet; base date 2005-04-01). Any span
+    before the launch is marked back-calculated (`back_calculated_note`). The 2019+ window is
+    entirely after the launch.
 - Trade-plan changes for 12-month holds are deferred until after the IC verdict.
 
 ## Scope of the first fundamentals pull

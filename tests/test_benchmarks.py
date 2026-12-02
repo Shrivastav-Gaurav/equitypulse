@@ -7,7 +7,12 @@ import datetime as dt
 import pytest
 from sqlalchemy import func, select
 
-from equitypulse.benchmarks import load_benchmarks
+from equitypulse.benchmarks import (
+    LAUNCH_DATES,
+    back_calculated_note,
+    benchmark_tri,
+    load_benchmarks,
+)
 from equitypulse.db.models import DataAudit, IndexLevel, Snapshot
 from equitypulse.sources.indices import (
     BENCHMARKS,
@@ -106,3 +111,49 @@ def test_an_empty_or_failed_index_marks_the_run_degraded(db_session):
 
 def test_the_benchmarks_are_the_two_named_in_the_hypotheses():
     assert BENCHMARKS == {"NIFTY500": "NIFTY 500", "NIFTY500VALUE50": "NIFTY500 Value 50"}
+
+
+# ── reading benchmarks for reports ────────────────────────────────────────────
+
+
+def _levels(session, name, days, base):
+    for i, day in enumerate(days):
+        session.add(IndexLevel(index_name=name, date=day, close=base + i, tri_close=2 * base + i,
+                               source="T"))
+    session.commit()
+
+
+AROUND_LAUNCH = [dt.date(2018, 10, 22), dt.date(2018, 10, 23), dt.date(2018, 10, 24),
+                 dt.date(2018, 10, 25)]
+
+
+def test_value_50_always_comes_with_nifty_500_tri_and_its_pre_launch_days_flagged(db_session):
+    _levels(db_session, "NIFTY500", AROUND_LAUNCH, 9000.0)
+    _levels(db_session, "NIFTY500VALUE50", AROUND_LAUNCH, 4000.0)
+    frame = benchmark_tri(db_session, AROUND_LAUNCH[0], AROUND_LAUNCH[-1],
+                          names=("NIFTY500VALUE50",))
+    assert list(frame.columns) == ["NIFTY500", "NIFTY500VALUE50", "NIFTY500VALUE50_back_calculated"]
+    assert frame["NIFTY500VALUE50_back_calculated"].tolist() == [True, True, False, False]
+    assert frame.loc[dt.date(2018, 10, 24), "NIFTY500"] == 18002.0
+
+
+def test_the_report_note_names_the_back_calculated_span_only_when_the_window_has_one():
+    note = back_calculated_note("NIFTY500VALUE50", dt.date(2018, 1, 1), dt.date(2019, 12, 31))
+    assert "back-calculated" in note and "2018-01-01" in note and "2018-10-23" in note
+    assert "2018-10-24" in note
+    assert back_calculated_note("NIFTY500VALUE50", dt.date(2019, 1, 1),
+                                dt.date(2025, 11, 1)) is None
+    assert back_calculated_note("NIFTY500", dt.date(2018, 1, 1), dt.date(2019, 1, 1)) is None
+
+
+def test_a_benchmark_day_without_tri_fails_loudly(db_session):
+    _levels(db_session, "NIFTY500", AROUND_LAUNCH[:2], 9000.0)
+    db_session.add(IndexLevel(index_name="NIFTY500", date=AROUND_LAUNCH[2], close=9100.0,
+                              tri_close=None, source="T"))
+    db_session.commit()
+    with pytest.raises(ValueError, match="no TRI"):
+        benchmark_tri(db_session, AROUND_LAUNCH[0], AROUND_LAUNCH[2])
+
+
+def test_launch_dates_are_nses():
+    assert LAUNCH_DATES["NIFTY500VALUE50"] == dt.date(2018, 10, 24)

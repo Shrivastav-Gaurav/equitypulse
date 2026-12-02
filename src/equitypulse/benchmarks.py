@@ -9,7 +9,9 @@ value is counted as a conflict. The two sources' price closes are compared as a 
 import datetime as dt
 from collections.abc import Callable
 
+import pandas as pd
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from equitypulse.audit import AuditContext
@@ -87,6 +89,48 @@ def load_benchmarks(
             ctx.note = "; ".join(f"{k}: {v}" for k, v in result.failed.items())[:500]
     session.commit()
     return result
+
+
+# ── reading them for reports ──────────────────────────────────────────────────
+
+# NSE's index launch dates (factsheet "Launch Date"); values before them are NSE's
+# back-calculation from the base date, not a live index. Nifty500 Value 50: base 2005-04-01,
+# launched 2018-10-24 (niftyindices.com/Factsheet/FactsheetNIFTY500Value50.pdf, read 2026-12-02).
+LAUNCH_DATES: dict[str, dt.date] = {"NIFTY500VALUE50": dt.date(2018, 10, 24)}
+ALWAYS = "NIFTY500"  # every benchmark is shown alongside Nifty 500 TRI (decided 2026-12-02)
+
+
+def benchmark_tri(
+    session: Session, start: dt.date, end: dt.date, *, names: tuple[str, ...] = ()
+) -> pd.DataFrame:
+    """Daily TRI by date, one column per benchmark. Nifty 500 TRI is always the first column,
+    whatever is asked for. Each benchmark with a launch date gains `<name>_back_calculated`
+    (True before launch). A stored day without a TRI raises: no report silently mixes price
+    and total return."""
+    wanted = [ALWAYS, *[n for n in names if n != ALWAYS]]
+    rows = session.execute(select(IndexLevel.index_name, IndexLevel.date, IndexLevel.tri_close)
+                           .where(IndexLevel.index_name.in_(wanted),
+                                  IndexLevel.date.between(start, end))).all()
+    missing = sorted({(n, d) for n, d, tri in rows if tri is None})
+    if missing:
+        raise ValueError(f"no TRI for {len(missing)} benchmark days, first {missing[0]}")
+    frame = (pd.DataFrame(rows, columns=["index_name", "date", "tri"])
+             .pivot(index="date", columns="index_name", values="tri"))
+    frame = frame.reindex(columns=wanted)
+    for name in wanted:
+        if name in LAUNCH_DATES:
+            frame[f"{name}_back_calculated"] = frame.index < LAUNCH_DATES[name]
+    return frame
+
+
+def back_calculated_note(name: str, start: dt.date, end: dt.date) -> str | None:
+    """The sentence a report prints when its window reaches before a benchmark's launch."""
+    launch = LAUNCH_DATES.get(name)
+    if launch is None or start >= launch:
+        return None
+    last = min(end, launch - dt.timedelta(days=1))
+    return (f"{name} from {start} to {last} is back-calculated by NSE (launched {launch}); "
+            f"it was not a live index then.")
 
 
 def _apply(session: Session, ours: str, tri: dict[dt.date, float],
