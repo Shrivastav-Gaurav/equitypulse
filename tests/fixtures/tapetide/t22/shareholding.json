@@ -1,0 +1,9 @@
+{
+  "symbol": "INE000P01011",
+  "data": [
+    {"period": "2024-03-31", "type": "quarterly", "promoter": 54.2, "fii": 11.3, "dii": 9.8,
+     "public": 24.7},
+    {"period": "2024-06-30", "type": "quarterly", "promoter": 54.2, "fii": 12.1, "dii": 9.1,
+     "public": 24.6, "available_from": "2024-07-15"}
+  ]
+}

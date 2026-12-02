@@ -1,0 +1,10 @@
+{
+  "symbol": "INE000L01011",
+  "data": [
+    {"period_end": "2023-12-31", "metric": "gross_npa_pct", "value": 1.26, "basis": "standalone",
+     "available_from": "2024-01-20", "computed": false, "quality": null},
+    {"period_end": "2023-12-31", "metric": "cet1_pct", "value": 16.8, "basis": "standalone",
+     "available_from": "2024-01-20", "computed": false, "quality": "reported_value_is_total_crar"}
+  ],
+  "meta": {"has_more": true, "next_cursor": "c2", "field_notes": {}}
+}

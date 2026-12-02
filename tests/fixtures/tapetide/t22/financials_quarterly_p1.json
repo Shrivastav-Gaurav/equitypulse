@@ -1,0 +1,18 @@
+{
+  "symbol": "INE467B01029",
+  "section": "quarterly",
+  "periods": ["Jun 2024", "2024-09-30"],
+  "data": {
+    "Sales": {"Jun 2024": 62613.0, "2024-09-30": 64259.0},
+    "Net Profit": {"Jun 2024": 12105.0, "2024-09-30": 11909.0},
+    "EPS in Rs": {"Jun 2024": 33.28, "2024-09-30": null}
+  },
+  "pct_changes": {"Sales": {"2024-09-30": 2.6}},
+  "row_order": ["Sales", "Net Profit", "EPS in Rs"],
+  "availability": {
+    "Jun 2024": {"available_from": "2024-07-11"},
+    "2024-09-30": {"available_from": "2024-10-10"}
+  },
+  "eps_basis": "as_reported",
+  "meta": {"has_more": true, "next_to": "2024-03-31"}
+}
