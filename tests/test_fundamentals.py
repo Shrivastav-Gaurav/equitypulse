@@ -16,7 +16,9 @@ from equitypulse.fundamentals import (
     core_universe,
     days_needed,
     estimated_filing_date,
+    filing_deadline,
     fundamental_on,
+    load_deadline_extensions,
     load_fundamentals,
     parse_financials,
     plan_calls,
@@ -98,24 +100,62 @@ def test_without_a_filing_date_a_quarter_waits_45_days_and_q4_or_a_year_60():
     assert estimated_filing_date(dt.date(2024, 3, 31), "balance_sheet") == dt.date(2024, 5, 30)
 
 
-def test_parse_takes_available_from_per_period_and_never_files_earlier_than_the_rule():
+def test_a_reported_date_is_used_and_a_tapetide_estimate_counts_as_no_date():
     rows = parse_financials(fx("financials_quarterly_p2"), "quarterly")
     by = {(r.period_end, r.field): r for r in rows}
     dec = by[(dt.date(2023, 12, 31), "revenue")]
-    assert (dec.filing_date, dec.filing_date_estimated, dec.value) == (
-        dt.date(2024, 1, 11), False, 60583.0)
-    # Tapetide's own estimate for March (Apr 20) is earlier than Q4 + 60: the rule's date wins
+    assert (dec.filing_date, dec.filing_rule, dec.filing_date_estimated, dec.value) == (
+        dt.date(2024, 1, 11), "reported", False, 60583.0)
+    # March carries Tapetide's own estimate (Apr 20): that is no filing date, so Q4 + 60
     mar = by[(dt.date(2024, 3, 31), "net_profit")]
-    assert (mar.filing_date, mar.filing_date_estimated) == (dt.date(2024, 5, 30), True)
+    assert (mar.filing_date, mar.filing_rule, mar.filing_date_estimated) == (
+        dt.date(2024, 5, 30), "deadline", True)
 
 
-def test_a_late_tapetide_estimate_is_kept_and_marked_estimated():
+def test_a_late_tapetide_estimate_is_ignored_too():
     late = fx("financials_balance_sheet")
-    late["data"]["available_from"][0] = "2023-07-15"
+    late["data"]["available_from"][0] = "2023-07-15"  # still flagged estimated
     rows = parse_financials(late, "balance_sheet")
     fy23 = [r for r in rows if r.period_end == dt.date(2023, 3, 31)]
-    assert {(r.filing_date, r.filing_date_estimated) for r in fy23} == {
-        (dt.date(2023, 7, 15), True)}
+    assert {(r.filing_date, r.filing_rule) for r in fy23} == {(dt.date(2023, 5, 30), "deadline")}
+
+
+def test_sebis_covid_extensions_set_the_deadline_for_march_and_june_2020():
+    q, bs = "quarterly", "balance_sheet"
+    assert filing_deadline(dt.date(2020, 3, 31), q) == (dt.date(2020, 7, 31), "covid_deadline")
+    assert filing_deadline(dt.date(2020, 3, 31), bs) == (dt.date(2020, 7, 31), "covid_deadline")
+    assert filing_deadline(dt.date(2020, 6, 30), q) == (dt.date(2020, 9, 15), "covid_deadline")
+    assert filing_deadline(dt.date(2020, 9, 30), q) == (dt.date(2020, 11, 14), "deadline")
+    assert filing_deadline(dt.date(2019, 12, 31), q) == (dt.date(2020, 2, 14), "deadline")
+
+
+def test_the_extensions_come_from_config_with_their_circulars():
+    ext = load_deadline_extensions()
+    assert {e.period_end: e.deadline for e in ext} == {
+        dt.date(2020, 3, 31): dt.date(2020, 7, 31), dt.date(2020, 6, 30): dt.date(2020, 9, 15)}
+    assert {e.circular.split()[0] for e in ext} == {
+        "SEBI/HO/CFD/CMD1/CIR/P/2020/106", "SEBI/HO/CFD/CMD1/CIR/P/2020/140"}
+
+
+def test_a_reported_date_wins_over_the_covid_deadline():
+    page = fx("financials_balance_sheet")
+    page["data"]["periods"] = ["2020-03-31", "2021-03-31"]
+    page["data"]["available_from"] = ["2020-06-20", "2021-05-30"]
+    page["data"]["available_from_estimated"] = [False, True]
+    rows = {(r.period_end, r.filing_date, r.filing_rule)
+            for r in parse_financials(page, "balance_sheet") if r.field == "borrowings"}
+    assert rows == {(dt.date(2020, 3, 31), dt.date(2020, 6, 20), "reported"),
+                    (dt.date(2021, 3, 31), dt.date(2021, 5, 30), "deadline")}
+
+
+def test_without_a_date_march_2020_waits_for_the_extended_deadline():
+    page = fx("financials_quarterly_p2")
+    page["data"]["periods"] = ["2020-03-31", "2020-06-30"]
+    page["data"]["available_from"] = [None, None]
+    rows = {(r.period_end, r.filing_date, r.filing_rule)
+            for r in parse_financials(page, "quarterly") if r.field == "revenue"}
+    assert rows == {(dt.date(2020, 3, 31), dt.date(2020, 7, 31), "covid_deadline"),
+                    (dt.date(2020, 6, 30), dt.date(2020, 9, 15), "covid_deadline")}
 
 
 def test_nulls_are_skipped_percent_becomes_a_fraction_and_the_basis_is_kept():
@@ -171,6 +211,9 @@ def test_load_follows_next_to_stores_every_page_and_writes_filing_dated_rows(see
         Snapshot.source == "TAPETIDE", Snapshot.endpoint == "get_financials"))
     assert pages == 6
     assert seeded.scalar(select(func.count()).select_from(Fundamental)) == result.rows_written
+    rules = dict(seeded.execute(select(Fundamental.filing_rule, func.count()).group_by(
+        Fundamental.filing_rule)).all())
+    assert set(rules) == {"reported", "deadline"}
     assert result.rows_written == 9 + 6 + 6  # two quarterly pages (one null) + balance sheet
 
 

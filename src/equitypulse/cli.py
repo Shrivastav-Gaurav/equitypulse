@@ -512,6 +512,9 @@ def fundamentals(
         f"{result.remaining} tasks left, {len(result.not_found)} not found, "
         f"{len(result.errors)} errors"
     )
+    if result.rules:
+        typer.echo("  filing dates by rule: " + ", ".join(
+            f"{k} {v}" for k, v in sorted(result.rules.items())))
     if result.quota_stopped:
         typer.echo(f"  Tapetide quota reached: {result.remaining} left for the next run")
     for key, err in result.errors.items():

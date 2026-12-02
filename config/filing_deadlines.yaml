@@ -1,0 +1,17 @@
+# SEBI extensions of the LODR Regulation 33 results deadline (normally quarter end + 45 days,
+# Q4 and the full year + 60). Used for a fundamentals period with no reported filing date:
+# its numbers become visible on the extended deadline instead. Verified 2026-12-02 against the
+# circulars' text (NSE copies: nsearchives.nseindia.com/web/sites/default/files/inline-files/
+# SEBI_Circular_24062020.pdf and SEBI_Circular_29072020.pdf).
+extensions:
+  - period_end: 2020-03-31
+    deadline: 2020-07-31
+    circular: >-
+      SEBI/HO/CFD/CMD1/CIR/P/2020/106 dated 2020-06-24: Regulation 33 results "for the quarter
+      and the year ending 31st March 2020" extended to July 31, 2020 (replacing the June 30
+      extension of circular 2020/38).
+  - period_end: 2020-06-30
+    deadline: 2020-09-15
+    circular: >-
+      SEBI/HO/CFD/CMD1/CIR/P/2020/140 dated 2020-07-29: Regulation 33 results "for the
+      quarter/half year/financial year ended 30th June 2020" extended to September 15, 2020.

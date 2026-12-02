@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import calendar
 import datetime as dt
+import functools
 import re
 from collections.abc import Callable, Iterable
+from pathlib import Path
 from typing import Any
 
+import yaml
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -69,6 +72,34 @@ def estimated_filing_date(period_end: dt.date, statement: str) -> dt.date:
     """SEBI results deadlines: 45 days after a quarter, 60 after Q4 (March) or a full year."""
     annual = statement in ANNUAL_SECTIONS or period_end.month == 3
     return period_end + dt.timedelta(days=60 if annual else 45)
+
+
+DEADLINES_PATH = Path("config/filing_deadlines.yaml")
+REPORTED, DEADLINE, COVID_DEADLINE = "reported", "deadline", "covid_deadline"
+
+
+class DeadlineExtension(BaseModel):
+    period_end: dt.date
+    deadline: dt.date
+    circular: str
+
+
+@functools.cache
+def load_deadline_extensions(path: Path = DEADLINES_PATH) -> tuple[DeadlineExtension, ...]:
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return tuple(DeadlineExtension.model_validate(e) for e in raw.get("extensions") or [])
+
+
+def filing_deadline(period_end: dt.date, statement: str) -> tuple[dt.date, str]:
+    """(date, rule) for a period with no reported filing date. SEBI's COVID extensions
+    (config/filing_deadlines.yaml) apply to the financial statements, which Regulation 33
+    governs; other filings keep the usual deadline."""
+    usual = estimated_filing_date(period_end, statement)
+    if statement in FINANCIAL_SECTIONS:
+        for ext in load_deadline_extensions():
+            if ext.period_end == period_end and ext.deadline > usual:
+                return ext.deadline, COVID_DEADLINE
+    return usual, DEADLINE
 
 
 def _month_end(year: int, month: int) -> dt.date:
@@ -128,30 +159,25 @@ class Row(BaseModel):
     statement: str
     field: str
     filing_date: dt.date
-    filing_date_estimated: bool
+    filing_rule: str  # reported / deadline / covid_deadline
     value: float
+
+    @property
+    def filing_date_estimated(self) -> bool:
+        return self.filing_rule != REPORTED
 
 
 def _row(period_end: dt.date, statement: str, field: str, value: float,
-         available: dt.date | None) -> Row:
-    """A filing date before the period ended is impossible: it is replaced by the rule."""
-    estimated = available is None or available <= period_end
-    filing = estimated_filing_date(period_end, statement) if estimated else available
-    assert filing is not None
+         available: dt.date | None, *, source_estimated: bool = False) -> Row:
+    """A reported available_from always wins. A date the source flags as its own estimate
+    counts as no date (the spec's rule, decided 2026-12-02), and so does an impossible one,
+    before the period ended: the SEBI deadline (or its COVID extension) stands in."""
+    if available is not None and available > period_end and not source_estimated:
+        filing, rule = available, REPORTED
+    else:
+        filing, rule = filing_deadline(period_end, statement)
     return Row(period_end=period_end, statement=statement, field=field, value=value,
-               filing_date=filing, filing_date_estimated=estimated)
-
-
-def _financial_row(end: dt.date, statement: str, field: str, value: float,
-                   available: dt.date | None, tapetide_estimated: bool) -> Row:
-    """Tapetide marks some available_from values as its own estimate. Such a date is kept
-    only when it is no earlier than the SEBI-deadline rule, and stays marked estimated."""
-    row = _row(end, statement, field, value, available)
-    if tapetide_estimated and not row.filing_date_estimated:
-        rule = estimated_filing_date(end, statement)
-        row = row.model_copy(update={"filing_date": max(row.filing_date, rule),
-                                     "filing_date_estimated": True})
-    return row
+               filing_date=filing, filing_rule=rule)
 
 
 def parse_financials(payload: dict[str, Any], section: str) -> list[Row]:
@@ -181,7 +207,8 @@ def parse_financials(payload: dict[str, Any], section: str) -> list[Row]:
     rows: list[Row] = []
 
     def add(i: int, field: str, value: float) -> None:
-        rows.append(_financial_row(ends[i], section, field, value, available[i], estimated[i]))
+        rows.append(_row(ends[i], section, field, value, available[i],
+                         source_estimated=estimated[i]))
 
     for name, metric in (body.get("metrics") or {}).items():
         values = (metric or {}).get("values") or []
@@ -339,7 +366,8 @@ def _write(session: Session, isin: str, rows: list[Row], now: dt.datetime | None
         extra = {"fetched_at": now} if now is not None else {}
         session.add(Fundamental(isin=isin, period_end=r.period_end, statement=r.statement,
                                 field=r.field, filing_date=r.filing_date,
-                                filing_date_estimated=r.filing_date_estimated, value=r.value,
+                                filing_date_estimated=r.filing_date_estimated,
+                                filing_rule=r.filing_rule, value=r.value,
                                 source=SOURCE, **extra))
         written += 1
     return written, conflicts
@@ -355,6 +383,7 @@ class FundamentalsRunResult(BaseModel):
     calls: int = 0
     rows_written: int = 0
     estimated_dates: int = 0
+    rules: dict[str, int] = Field(default_factory=dict)  # rows read, by filing rule
     conflicts: int = 0
     doubtful: int = 0
     remaining: int = 0
@@ -439,6 +468,8 @@ def load_fundamentals(
             result.conflicts += conflicts
             result.doubtful += doubtful
             result.estimated_dates += sum(r.filing_date_estimated for r in rows)
+            for r in rows:
+                result.rules[r.filing_rule] = result.rules.get(r.filing_rule, 0) + 1
             if calls:
                 progress(f"{n + 1}/{len(tasks)} {key}: {len(rows)} values, {written} new")
         result.not_found = sorted(set(result.not_found))

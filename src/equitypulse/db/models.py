@@ -405,6 +405,9 @@ class Fundamental(Base):
     field: Mapped[str] = mapped_column(String(64), primary_key=True)
     filing_date: Mapped[dt.date] = mapped_column(primary_key=True, index=True)
     filing_date_estimated: Mapped[bool] = mapped_column(default=False)
+    # Which rule set filing_date: reported / deadline / covid_deadline (fundamentals.py).
+    filing_rule: Mapped[str] = mapped_column(String(16), default="reported",
+                                             server_default="reported")
     value: Mapped[float]
     source: Mapped[str] = mapped_column(String(32))
     fetched_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
