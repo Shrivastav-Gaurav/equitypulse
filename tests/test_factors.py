@@ -9,7 +9,7 @@ import pytest
 from equitypulse.factors.cross_section import cross_section, security_inputs
 from equitypulse.factors.demerger import spans_demerger
 from equitypulse.factors.momentum import momentum_inputs
-from equitypulse.factors.ranking import percentile, sector_percentiles
+from equitypulse.factors.ranking import percentile, sector_percentiles, sector_sources
 from equitypulse.factors.volume import volume_inputs
 
 START = dt.date(2020, 1, 1)
@@ -44,6 +44,24 @@ def test_sector_percentiles_rank_within_sector_and_small_sectors_use_the_univers
     assert p["s10"] == 100.0 and p["s11"] == 0.0  # TINY ranked against everyone
     assert p["s5"] == pytest.approx(5 / 9 * 100)
 
+
+
+@pytest.mark.parametrize("unknown", ["UNKNOWN", None])
+def test_stocks_without_a_sector_are_ranked_against_everyone_however_many(unknown) -> None:
+    """A missing sector is no peer group: ten of them are still ranked on the whole universe."""
+    values = pd.Series([float(i) for i in range(20)], index=[f"s{i}" for i in range(20)])
+    sectors = pd.Series(["A"] * 10 + [unknown] * 10, index=values.index, dtype=object)
+    p = sector_percentiles(values, sectors, min_size=8)
+    assert p["s0"] == 0.0 and p["s9"] == 100.0  # ranked within A
+    assert p["s10"] == pytest.approx(10 / 19 * 100) and p["s19"] == 100.0  # against all 20
+    src = sector_sources(values, sectors, min_size=8)
+    assert set(src[:10]) == {"sector"} and set(src[10:]) == {"fallback"}
+
+
+def test_a_small_sector_is_marked_fallback_too() -> None:
+    values = pd.Series([1.0, 2.0, 3.0, float("nan")], index=list("abcd"))
+    src = sector_sources(values, pd.Series(["T", "T", "T", "T"], index=values.index), min_size=8)
+    assert src[:3].tolist() == ["fallback"] * 3 and pd.isna(src["d"])
 
 # ── momentum ──────────────────────────────────────────────────────────────────
 

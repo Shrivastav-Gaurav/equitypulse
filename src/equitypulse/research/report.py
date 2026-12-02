@@ -86,6 +86,23 @@ def write_report(
         f"the locked holdout starts {study.holdout} and was not read.",
         "",
     ]
+    if study.known_sectors_only:
+        lines += [
+            "> **Robustness run: known-sector stocks only.** Stocks without a sector are left "
+            "out. The run that counts for gate check 4 keeps them, ranked against the whole "
+            "eligible universe (sector_source = fallback).",
+            "",
+        ]
+    elif pit and "n_fallback" in study.records:
+        mom = study.records[study.records["factor"] == "pct_momentum"]
+        fb = mom.groupby("date")["n_fallback"].max()
+        if len(fb):
+            lines += [
+                f"Stocks ranked on the whole-universe fallback (no sector, or a sector under 8 "
+                f"stocks; sector_source = fallback): median {fb.median():.0f} per formation "
+                f"date (max {fb.max():.0f}).",
+                "",
+            ]
     if not pit:
         lines += [
             "> **SURVIVORSHIP-BIASED.** The universe is today's index members applied to every "
@@ -269,7 +286,8 @@ def _membership_section(m: MembershipNote, study: ICStudy, tag: str) -> list[str
         + (", ".join(m.names.get(i, i) for i in m.not_found) or "none")
         + "; where an archived list has them, the list rule keeps them in.",
         f"- Sector: {m.sector_unknown} of {m.members_total} past and present members have no "
-        "sector (UNKNOWN in the within-sector ranking).",
+        "sector; they are ranked against the whole eligible universe (sector_source = "
+        "fallback), not dropped.",
         "",
     ]
     if len(study.member_counts):

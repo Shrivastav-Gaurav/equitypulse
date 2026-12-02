@@ -34,7 +34,7 @@ from equitypulse.adjust import adjusted_prices, chain_as_of
 from equitypulse.db.models import CorporateAction, Security, TradingCalendar
 from equitypulse.factors.cross_section import cross_section, security_inputs
 from equitypulse.factors.momentum import RETURN_DAYS
-from equitypulse.factors.ranking import sector_percentiles
+from equitypulse.factors.ranking import UNKNOWN_SECTOR, sector_percentiles, sector_sources
 
 HORIZON_DAYS = {"1m": 21, "3m": 63, "6m": 126, "10d": 10}
 RESEARCH_ONLY = ("10d",)
@@ -93,6 +93,7 @@ class ICStudy(BaseModel):
 
     universe: str
     survivorship_biased: bool
+    known_sectors_only: bool = False  # robustness run: stocks without a sector left out
     start: dt.date
     end: dt.date
     holdout: dt.date
@@ -112,9 +113,12 @@ def run_ic_study(
     gates: Gates = Gates(),  # noqa: B008
     horizons: dict[str, int] = HORIZON_DAYS,
     regimes: Mapping[dt.date, str] | None = None,
+    known_sectors_only: bool = False,
 ) -> ICStudy:
     """`regimes`: regime-gate state per date (see equitypulse.regime); a formation date with
-    no state is labelled "unknown"."""
+    no state is labelled "unknown". Stocks without a sector are ranked against the whole
+    eligible universe (sector_source "fallback", counted per record as `n_fallback`);
+    `known_sectors_only` leaves them out instead, as a robustness check."""
     guard_window(end, holdout)
     calendar = sorted(session.scalars(select(TradingCalendar.date).where(
         TradingCalendar.is_trading_day.is_(True), TradingCalendar.date <= end,
@@ -125,7 +129,8 @@ def run_ic_study(
     members_on = {d: universe.members(d) for d in month_ends}
     members = sorted(set().union(*members_on.values())) if month_ends else []
     sectors = pd.Series({
-        isin: (sec.sector if (sec := session.get(Security, isin)) and sec.sector else "UNKNOWN")
+        isin: (sec.sector if (sec := session.get(Security, isin)) and sec.sector
+               else UNKNOWN_SECTOR)
         for isin in members
     }, dtype=object)
     panel = _load_panel(session, members, start, end, gates)
@@ -134,7 +139,8 @@ def run_ic_study(
     records, counts = [], {}
     for d in month_ends:
         rows = {isin: frame.loc[d] for isin, frame in panel.items()
-                if isin in members_on[d] and d in frame.index and bool(frame.at[d, "eligible"])}
+                if isin in members_on[d] and d in frame.index and bool(frame.at[d, "eligible"])
+                and not (known_sectors_only and sectors.get(isin) == UNKNOWN_SECTOR)}
         counts[d] = len(rows)
         if len(rows) < MIN_STOCKS:
             continue
@@ -159,6 +165,7 @@ def run_ic_study(
     return ICStudy(
         universe=universe.label, survivorship_biased=universe.survivorship_biased,
         start=start, end=end, holdout=holdout, gates=gates,
+        known_sectors_only=known_sectors_only,
         records=pd.DataFrame(records), eligible_counts=pd.Series(counts, dtype=float),
         member_counts=pd.Series({d: len(m) for d, m in members_on.items()}, dtype=float),
     )
@@ -217,7 +224,9 @@ def _forward_return(frame: pd.DataFrame, entry: dt.date, exit_day: dt.date) -> f
 def _score(d: dt.date, horizon: str, factor: str, values: pd.Series, fwd: pd.Series,
            sectors: pd.Series) -> dict:
     frame = pd.DataFrame({"f": values, "r": fwd}).dropna()
-    rec = {"date": d, "horizon": horizon, "factor": factor, "n": len(frame), "ic": float("nan"),
+    rec = {"date": d, "horizon": horizon, "factor": factor, "n": len(frame),
+           "n_fallback": int((sector_sources(frame["r"], sectors.reindex(frame.index))
+                              == "fallback").sum()), "ic": float("nan"),
            "spread": float("nan"), "top_ret": float("nan"), "ew_ret": float("nan"),
            "top_minus_ew": float("nan")}
     if len(frame) < MIN_STOCKS:

@@ -228,3 +228,28 @@ def test_the_vol_scaled_momentum_variant_is_scored_but_research_only(db_session:
     variant = {s.horizon: s for s in summarise(study, factors=VARIANTS)}
     assert variant["1m"].mean_ic > 0.3
     assert all(s.factor in FACTORS for s in summarise(study))  # the gate never sees it
+
+
+def test_unknown_sector_stocks_are_kept_on_the_fallback_and_can_be_left_out(
+    db_session: Session,
+) -> None:
+    from equitypulse.db.models import Security as Sec
+
+    members = sorted(_seed(db_session))
+    for isin in members[:10]:
+        db_session.get(Sec, isin).sector = None
+    db_session.flush()
+    everyone = run_ic_study(db_session, _universe(frozenset(members)), dt.date(2019, 1, 1),
+                            WINDOW_END, holdout=WINDOW_END)
+    known = run_ic_study(db_session, _universe(frozenset(members)), dt.date(2019, 1, 1),
+                         WINDOW_END, holdout=WINDOW_END, known_sectors_only=True)
+
+    def rows(st):
+        r = st.records
+        return r[(r["factor"] == "pct_momentum") & (r["horizon"] == "1m")]
+
+    full, only = rows(everyone).set_index("date"), rows(known).set_index("date")
+    assert full["n_fallback"].max() == 10 and full["n"].max() == 40  # kept, on the fallback
+    assert (full["n"] - full["n_fallback"]).equals(only["n"])  # (b) = (a) minus the unknowns
+    assert set(only["n_fallback"]) == {0}
+    assert known.known_sectors_only and not everyone.known_sectors_only

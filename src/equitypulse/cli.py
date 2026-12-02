@@ -456,10 +456,18 @@ def ic(
     to_date: dt.date = typer.Option(  # noqa: B008
         dt.date(2025, 11, 1), "--to", formats=["%Y-%m-%d"], help="Window end (<= holdout start)"
     ),
-    out: str = typer.Option("docs/research/pit_ic_price_factors.md", "--out"),
+    out: str = typer.Option(None, "--out", help="Default docs/research/pit_ic_price_factors"
+                            "[_known_sectors].md"),
+    known_sectors_only: bool = typer.Option(
+        False, "--known-sectors-only",
+        help="Robustness run: leave out stocks without a sector (by default they are ranked "
+        "against the whole universe)",
+    ),
 ) -> None:
     """Price-factor IC on the point-in-time Nifty 500 (merged history), with Newey-West 3m/6m,
     the regime split and the vol-scaled variant; verdict against gate check 4. No Tapetide."""
+    out = out or ("docs/research/pit_ic_price_factors"
+                  f"{'_known_sectors' if known_sectors_only else ''}.md")
     from pathlib import Path
 
     from equitypulse.calendar import today_ist
@@ -490,7 +498,8 @@ def ic(
         universe = Universe(name="NIFTY500 point-in-time (archived lists + Tapetide)",
                             members=pit, survivorship_biased=False)
         study = run_ic_study(session, universe, from_date, to_date, holdout=holdout_start(today),
-                             regimes=stored_regime_states(session, to_date))
+                             regimes=stored_regime_states(session, to_date),
+                             known_sectors_only=known_sectors_only)
         symbols = load_archived_lists(session)
         lists, names = latest_lists(session, symbols)
         rows = agreement(lists, TapetideStatus.from_session(session))
