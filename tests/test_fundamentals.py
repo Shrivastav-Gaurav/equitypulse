@@ -309,6 +309,11 @@ def test_the_plan_counts_calls_per_endpoint_and_days_on_each_plan():
     # Starter: 400/day but 5,000 per rolling 30 days, so 7,200 calls take 30 days + 6 more
     assert starter == days_needed(7200, daily=400, monthly=5000, start=dt.date(2026, 12, 3))
     assert starter == 36 and pro == 6
+    # Pro: 1,200/day under 20,000 per 30 days; 30,000 calls need the window to roll
+    big = plan_calls([f"INE{n:06d}01010" for n in range(4286)], lenders=frozenset(),
+                     start=dt.date(2026, 12, 3))
+    assert big.total == 30002 and big.days["Pro"] == days_needed(
+        30002, daily=1200, monthly=20000, start=dt.date(2026, 12, 3)) > 30002 // 1200
 
 
 def test_the_plan_counts_only_what_is_not_stored_yet(seeded):

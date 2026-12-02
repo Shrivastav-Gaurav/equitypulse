@@ -426,7 +426,7 @@ def fundamental_on(
 # Pages per task, before the live checks: 60 periods per page cover FY2015 on (about 47
 # quarters, 12 years); lender metrics are long rows (metric x quarter x basis), so 2 assumed.
 PAGES = {**{s: 1 for s in FINANCIAL_SECTIONS}, "lender": 2, "pledge": 1, "shareholding": 1}
-PLANS = {"Starter": (400, 5000), "Pro": (1200, None)}  # (calls/day, calls per rolling 30 days)
+PLANS = {"Starter": (400, 5000), "Pro": (1200, 20000)}  # (per day, per rolling 30 days)
 
 
 def days_needed(calls: int, *, daily: int, monthly: int | None, start: dt.date,
