@@ -49,6 +49,18 @@ KINDS: tuple[str, ...] = (*FINANCIAL_SECTIONS, "lender", "pledge", "shareholding
 TOOLS = {**{s: "get_financials" for s in FINANCIAL_SECTIONS}, "lender": "get_lender_metrics",
          "pledge": "get_promoter_pledge", "shareholding": "get_shareholding"}
 
+# The first pull (decided 2026-12-02, Starter plan): only what Growth, Quality and Valuation
+# for non-financials need. Ratios, shareholding, pledge and lender metrics wait until those
+# factors pass gate check 4.
+CORE_KINDS: tuple[str, ...] = ("quarterly", "profit_loss", "balance_sheet", "cash_flow")
+FINANCIAL_SECTOR = "Financial Services"
+
+
+def core_universe(sectors: dict[str, str | None]) -> set[str]:
+    """Every stock but Financial Services. A stock without a sector stays in: the 72 former
+    members without one carried non-financial labels on the archived lists, or none."""
+    return {isin for isin, sector in sectors.items() if sector != FINANCIAL_SECTOR}
+
 
 # ── filing dates ──────────────────────────────────────────────────────────────
 
@@ -469,20 +481,22 @@ def plan_calls(
     used: dict[dt.date, int] | None = None,
     session: Session | None = None,
     since: dt.date | None = None,
+    kinds: Iterable[str] = KINDS,
 ) -> CallPlan:
     """Calls per endpoint and days needed on each plan. With a session and the run's `since`,
     tasks whose first page is already stored are left out (resume-safe)."""
     stocks = sorted(set(isins))
-    tasks = plan_tasks(stocks, lenders=lenders)
+    order = [k for k in KINDS if k in set(kinds)]
+    tasks = plan_tasks(stocks, lenders=lenders, kinds=order)
     if session is not None and since is not None:
         stored = {(e, t) for e, t in session.execute(select(Snapshot.entity, Snapshot.endpoint)
                   .where(Snapshot.source == SOURCE, Snapshot.as_of >= since))}
         tasks = [t for t in tasks if (_first_entity(t), TOOLS[t.kind]) not in stored]
-    calls = {k: 0 for k in KINDS}
+    calls = {k: 0 for k in order}
     for t in tasks:
         calls[t.kind] += PAGES[t.kind]
     total = sum(calls.values())
     days = {name: days_needed(total, daily=d, monthly=m, start=start, used=used)
             for name, (d, m) in PLANS.items()}
     return CallPlan(stocks=len(stocks), lenders=len(lenders & set(stocks)), tasks=len(tasks),
-                    calls=calls, total=total, days=days, order=list(KINDS))
+                    calls=calls, total=total, days=days, order=order)

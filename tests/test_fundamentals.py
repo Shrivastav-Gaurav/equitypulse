@@ -11,7 +11,9 @@ from sqlalchemy import func, select
 
 from equitypulse.db.models import ApiUsage, DataAudit, Fundamental, Security, Snapshot
 from equitypulse.fundamentals import (
+    CORE_KINDS,
     RESTATEMENT_CAVEAT,
+    core_universe,
     days_needed,
     estimated_filing_date,
     fundamental_on,
@@ -321,6 +323,19 @@ def test_the_plan_counts_only_what_is_not_stored_yet(seeded):
     plan = plan_calls([TCS, PLEDGED], lenders=frozenset(), start=dt.date(2026, 12, 3),
                       session=seeded, since=SINCE)
     assert plan.calls["quarterly"] == 1 and plan.total == 7
+
+
+def test_the_core_scope_plans_only_the_four_statements():
+    plan = plan_calls([TCS, PLEDGED], lenders=frozenset(), start=dt.date(2026, 12, 3),
+                      kinds=CORE_KINDS)
+    assert plan.order == ["quarterly", "profit_loss", "balance_sheet", "cash_flow"]
+    assert set(plan.calls) == set(CORE_KINDS) and plan.total == 2 * 4
+
+
+def test_the_core_universe_leaves_out_financials_but_keeps_stocks_without_a_sector():
+    sectors = {TCS: "Information Technology", LENDER: "Financial Services", PLEDGED: None,
+               "INE000U01011": "UNKNOWN"}
+    assert core_universe(sectors) == {TCS, PLEDGED, "INE000U01011"}
 
 
 def test_days_needed_respects_calls_already_used_in_the_window():

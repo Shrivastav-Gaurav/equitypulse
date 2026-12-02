@@ -408,6 +408,30 @@ def index_history(
         raise typer.Exit(2)
 
 
+_SCOPE_HELP = ("core: non-financials, quarterly + profit_loss + balance_sheet + cash_flow; "
+               "full: every member and every endpoint")
+
+
+def _fundamentals_scope(
+    session: Any, scope: str
+) -> tuple[set[str], frozenset[str], tuple[str, ...]]:
+    """(stocks, lenders, endpoints) for a scope: the core pull first, the rest deferred."""
+    from sqlalchemy import select
+
+    from equitypulse.db.models import Security
+    from equitypulse.fundamentals import CORE_KINDS, KINDS, core_universe
+
+    isins, lenders = _fundamentals_universe(session)
+    if scope == "full":
+        return isins, lenders, KINDS
+    if scope != "core":
+        raise typer.BadParameter(f"scope must be core or full, got {scope!r}")
+    sectors: dict[str, str | None] = {i: s for i, s in session.execute(
+        select(Security.isin, Security.sector).where(Security.isin.in_(isins)))}
+    sectors.update({i: None for i in isins if i not in sectors})
+    return core_universe(sectors), frozenset(), CORE_KINDS
+
+
 def _fundamentals_universe(session: Any) -> tuple[set[str], frozenset[str]]:
     """Every Nifty 500 member of the point-in-time history (the merged history, first to last
     archived list), and the lenders among them. Tapetide's spells reach back to 2006; members
@@ -432,6 +456,7 @@ def fundamentals_plan(
         ..., "--since", formats=["%Y-%m-%d"],
         help="First day of the run: pages stored on or after it count as done",
     ),
+    scope: str = typer.Option("core", "--scope", help=_SCOPE_HELP),
 ) -> None:
     """T22: calls per endpoint, their order and the days needed on Starter and Pro. Reads only."""
     from sqlalchemy import select
@@ -442,13 +467,16 @@ def fundamentals_plan(
     from equitypulse.fundamentals import PAGES, plan_calls
 
     with session_factory()() as session:
-        isins, lenders = _fundamentals_universe(session)
+        isins, lenders, kinds = _fundamentals_scope(session, scope)
         used = {d: c for d, c in session.execute(select(ApiUsage.date, ApiUsage.calls).where(
             ApiUsage.source == "TAPETIDE"))}
         plan = plan_calls(isins, lenders=lenders, start=today_ist(), used=used,
-                          session=session, since=since)
-    typer.echo(f"{plan.stocks} stocks ({plan.lenders} in Financial Services), "
+                          session=session, since=since, kinds=kinds)
+    window_from = today_ist() - dt.timedelta(days=29)
+    spent = sum(c for d, c in used.items() if d >= window_from)
+    typer.echo(f"Scope {scope}: {plan.stocks} stocks ({plan.lenders} lenders), "
                f"{plan.tasks} tasks left")
+    typer.echo(f"  Tapetide calls in the 30 days from {window_from}: {spent}")
     for kind in plan.order:
         typer.echo(f"  {kind:<13} {plan.calls[kind]:>6} calls ({PAGES[kind]} page(s) each)")
     typer.echo(f"  total         {plan.total:>6} calls")
@@ -462,6 +490,7 @@ def fundamentals(
         ..., "--since", formats=["%Y-%m-%d"],
         help="First day of this run: responses fetched on or after it are reused",
     ),
+    scope: str = typer.Option("core", "--scope", help=_SCOPE_HELP),
 ) -> None:
     """T22: load fundamentals, lender metrics, pledge and shareholding for the point-in-time
     universe, within the budget. Safe to re-run daily until nothing is left."""
@@ -469,11 +498,11 @@ def fundamentals(
     from equitypulse.fundamentals import RESTATEMENT_CAVEAT, load_fundamentals
 
     with session_factory()() as session:
-        isins, lenders = _fundamentals_universe(session)
+        isins, lenders, kinds = _fundamentals_scope(session, scope)
         if not isins:
             typer.echo("No point-in-time universe loaded (T19).", err=True)
             raise typer.Exit(1)
-        result = load_fundamentals(session, isins, since=since, lenders=lenders,
+        result = load_fundamentals(session, isins, since=since, lenders=lenders, kinds=kinds,
                                    progress=typer.echo)
     typer.echo(
         f"Fundamentals: {result.fetched} fetched, {result.reused} reused, {result.calls} calls, "
