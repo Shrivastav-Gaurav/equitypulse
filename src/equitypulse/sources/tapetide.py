@@ -124,16 +124,18 @@ def _reserve_call(
 
 
 def _cached_payload(
-    session: Session, tool: str, entity: str, as_of: dt.date
+    session: Session, tool: str, entity: str, as_of: dt.date, since: dt.date | None = None
 ) -> dict[str, Any] | None:
-    """Return the cached payload for (tool, entity, as_of) if one exists, else None."""
+    """Return the cached payload for (tool, entity, as_of), or with `since` the latest one
+    stored on or after that day, else None."""
+    on_day = Snapshot.as_of == as_of if since is None else Snapshot.as_of >= since
     row = session.scalar(
         select(Snapshot)
         .where(
             Snapshot.source == SOURCE,
             Snapshot.endpoint == tool,
             Snapshot.entity == entity,
-            Snapshot.as_of == as_of,
+            on_day,
         )
         .order_by(Snapshot.id.desc())
         .limit(1)
@@ -247,12 +249,15 @@ def call_tool(
     _budget: int | None = None,  # test-only override; requires _mcp_caller
     _monthly_budget: int | None = None,  # test-only, with _budget
     _sleep: Callable[[float], None] = time.sleep,
+    reuse_since: dt.date | None = None,
 ) -> dict[str, Any]:
     """Call a Tapetide MCP tool, respecting budget and caching.
 
     - `entity`: logical identifier for the cache key; it must determine `arguments`.
     - `as_of`: the date the data is valid for; defaults to today_ist().
     - `_mcp_caller`: callable (tool, args) → dict, injectable for testing.
+    - `reuse_since`: reuse a response stored on or after this day (a run spread over several
+      days never pays twice for the same page).
 
     Every attempt, including retries and failures, counts against the daily budget and is
     committed before the request is sent (this also commits the caller's pending work). The
@@ -263,7 +268,7 @@ def call_tool(
     if as_of is None:
         as_of = today_ist(now)
 
-    cached = _cached_payload(session, tool, entity, as_of)
+    cached = _cached_payload(session, tool, entity, as_of, reuse_since)
     if cached is not None:
         log.debug("Tapetide cache hit: tool=%s entity=%s as_of=%s", tool, entity, as_of)
         return cached
@@ -429,3 +434,79 @@ def get_adjustment_factors(
     return call_tool(
         session, "get_adjustment_factors", {"isin": isin}, entity=isin, as_of=as_of, **kw
     )
+
+
+# ── fundamentals (T22) ────────────────────────────────────────────────────────
+# Shapes follow the tool schemas; the live checks of T22 (<= 5 calls) confirm them before any
+# universe load. Every call goes through call_tool, so through the budget guard.
+
+FINANCIAL_SECTIONS = ("quarterly", "profit_loss", "balance_sheet", "cash_flow", "ratios")
+ANNUAL_SECTIONS = frozenset(FINANCIAL_SECTIONS) - {"quarterly"}
+
+
+def get_financials(
+    session: Session,
+    symbol: str,
+    section: str,
+    *,
+    date_from: dt.date | None = None,
+    date_to: dt.date | None = None,
+    public_by: dt.date | None = None,
+    as_of: dt.date | None = None,
+    **kw: Any,
+) -> dict[str, Any]:
+    """One page of a section's long-history table (60 periods, newest first). Older pages:
+    call again with `date_to` = `meta.next_to`. `public_by` is the tool's `as_of` (only figures
+    public by then, possibly restated); `as_of` here is the snapshot date, as in every wrapper.
+    Annual sections ask for `detail` (cash, receivables, borrowings split, ...)."""
+    if section not in FINANCIAL_SECTIONS:
+        raise ValueError(f"section must be one of {FINANCIAL_SECTIONS}, got {section!r}")
+    args: dict[str, Any] = {"symbol": symbol, "section": section}
+    if section in ANNUAL_SECTIONS:
+        args["detail"] = True
+    for key, value in (("from", date_from), ("to", date_to), ("as_of", public_by)):
+        if value is not None:
+            args[key] = value.isoformat()
+    entity = ":".join([symbol, section, *(f"{k}={args[k]}" for k in ("from", "to", "as_of")
+                                         if k in args)])
+    return call_tool(session, "get_financials", args, entity=entity, as_of=as_of, **kw)
+
+
+def get_promoter_pledge(
+    session: Session, symbol: str, *, quarters: int = 60, as_of: dt.date | None = None, **kw: Any
+) -> dict[str, Any]:
+    """Quarterly pledge % (from Jun 2017, each with `available_from`). Pledge events come in
+    the same response, paged; they are not followed here."""
+    if not 1 <= quarters <= 60:
+        raise ValueError(f"quarters must be 1..60, got {quarters}")
+    return call_tool(session, "get_promoter_pledge", {"symbol": symbol, "quarters": quarters},
+                     entity=f"{symbol}:q{quarters}", as_of=as_of, **kw)
+
+
+def get_shareholding(
+    session: Session, symbol: str, *, as_of: dt.date | None = None, **kw: Any
+) -> dict[str, Any]:
+    """Quarterly shareholding pattern (promoter, FII, DII, public)."""
+    return call_tool(session, "get_shareholding", {"symbol": symbol, "type": "quarterly"},
+                     entity=f"{symbol}:quarterly", as_of=as_of, **kw)
+
+
+def get_lender_metrics(
+    session: Session,
+    symbol: str,
+    *,
+    date_from: dt.date | None = None,
+    cursor: str | None = None,
+    as_of: dt.date | None = None,
+    **kw: Any,
+) -> dict[str, Any]:
+    """Bank/NBFC metrics, oldest first; with `meta.has_more`, call again with `cursor` and
+    every other argument unchanged."""
+    args: dict[str, Any] = {"symbol": symbol, "order": "asc"}
+    if date_from is not None:
+        args["from"] = date_from.isoformat()
+    entity = f"{symbol}:{args.get('from', '')}"
+    if cursor:
+        args["cursor"] = cursor
+        entity += f"|{cursor}"
+    return call_tool(session, "get_lender_metrics", args, entity=entity, as_of=as_of, **kw)

@@ -1,0 +1,325 @@
+"""T22: Tapetide fundamentals, pledge, shareholding and lender metrics, filing-date lagged.
+
+Responses are built from the tool schemas (tests/fixtures/tapetide/t22/README.md)."""
+
+import copy
+import datetime as dt
+from typing import Any
+
+import pytest
+from sqlalchemy import func, select
+
+from equitypulse.db.models import ApiUsage, DataAudit, Fundamental, Security, Snapshot
+from equitypulse.fundamentals import (
+    RESTATEMENT_CAVEAT,
+    days_needed,
+    estimated_filing_date,
+    fundamental_on,
+    load_fundamentals,
+    parse_financials,
+    plan_calls,
+    plan_tasks,
+)
+from equitypulse.sources.tapetide import TapetideError
+from tests.conftest import load_json_fixture
+
+NOW = dt.datetime(2026, 12, 2, 6, 0, tzinfo=dt.UTC)
+SINCE = dt.date(2026, 12, 2)
+TCS = "INE467B01029"
+PLEDGED = "INE000P01011"
+LENDER = "INE000L01011"
+
+
+def fx(name: str) -> dict[str, Any]:
+    return load_json_fixture(f"tapetide/t22/{name}.json")
+
+
+def empty(symbol: str) -> dict[str, Any]:
+    return {"symbol": symbol, "periods": [], "data": {}, "availability": {},
+            "meta": {"has_more": False, "next_to": None}}
+
+
+class FakeTapetide:
+    """Answers by (tool, identifier, page key); unknown keys answer with an empty statement."""
+
+    def __init__(self, answers: dict[tuple[str, str, str], Any] | None = None) -> None:
+        self.answers = answers or {}
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    def __call__(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append((tool, args))
+        page = args.get("section") or ""
+        page += f"|to={args['to']}" if "to" in args else ""
+        page += f"|cursor={args['cursor']}" if "cursor" in args else ""
+        answer = self.answers.get((tool, args["symbol"], page))
+        if answer is None:
+            return {"symbol": args["symbol"], "data": [] if tool != "get_financials" else {},
+                    "quarters": [], "meta": {"has_more": False}}
+        if isinstance(answer, Exception):
+            raise answer
+        return copy.deepcopy(answer)
+
+
+def tcs_answers() -> dict[tuple[str, str, str], Any]:
+    return {
+        ("get_financials", TCS, "quarterly"): fx("financials_quarterly_p1"),
+        ("get_financials", TCS, "quarterly|to=2024-03-31"): fx("financials_quarterly_p2"),
+        ("get_financials", TCS, "balance_sheet"): fx("financials_balance_sheet"),
+    }
+
+
+@pytest.fixture
+def seeded(db_session):
+    for isin, sym, sector in ((TCS, "TCS", "Information Technology"),
+                              (PLEDGED, "PLEDGECO", "Capital Goods"),
+                              (LENDER, "LENDCO", "Financial Services")):
+        db_session.add(Security(isin=isin, symbol=sym, name=sym, sector=sector, source="NSE",
+                                as_of=dt.date(2026, 12, 1)))
+    db_session.commit()
+    return db_session
+
+
+def run(session, isins, fake, *, budget=400, now=NOW, lenders=frozenset(), **kw):
+    return load_fundamentals(session, isins, since=SINCE, now=now, lenders=lenders,
+                             _mcp_caller=fake, _budget=budget, **kw)
+
+
+# ── the filing-date rule ──────────────────────────────────────────────────────
+
+
+def test_without_a_filing_date_a_quarter_waits_45_days_and_q4_or_a_year_60():
+    assert estimated_filing_date(dt.date(2024, 6, 30), "quarterly") == dt.date(2024, 8, 14)
+    assert estimated_filing_date(dt.date(2024, 12, 31), "quarterly") == dt.date(2025, 2, 14)
+    assert estimated_filing_date(dt.date(2024, 3, 31), "quarterly") == dt.date(2024, 5, 30)
+    assert estimated_filing_date(dt.date(2024, 3, 31), "balance_sheet") == dt.date(2024, 5, 30)
+
+
+def test_parse_takes_available_from_per_period_and_estimates_only_when_it_is_missing():
+    rows = parse_financials(fx("financials_quarterly_p2"), "quarterly")
+    by = {(r.period_end, r.field): r for r in rows}
+    dec = by[(dt.date(2023, 12, 31), "sales")]
+    assert (dec.filing_date, dec.filing_date_estimated, dec.value) == (
+        dt.date(2024, 1, 11), False, 60583.0)
+    mar = by[(dt.date(2024, 3, 31), "net_profit")]
+    assert (mar.filing_date, mar.filing_date_estimated) == (dt.date(2024, 5, 30), True)
+
+
+def test_period_labels_in_any_published_form_become_period_ends_and_nulls_are_skipped():
+    rows = parse_financials(fx("financials_quarterly_p1"), "quarterly")
+    assert {r.period_end for r in rows} == {dt.date(2024, 6, 30), dt.date(2024, 9, 30)}
+    assert ("eps_in_rs", dt.date(2024, 9, 30)) not in {(r.field, r.period_end) for r in rows}
+    annual = parse_financials(fx("financials_balance_sheet"), "balance_sheet")
+    assert {r.period_end for r in annual} == {dt.date(2023, 3, 31), dt.date(2024, 3, 31)}
+
+
+def test_a_filing_date_before_the_period_end_is_refused_not_used():
+    bad = fx("financials_quarterly_p2")
+    bad["availability"]["2023-12-31"] = {"available_from": "2023-12-01"}
+    rows = parse_financials(bad, "quarterly")
+    dec = [r for r in rows if r.period_end == dt.date(2023, 12, 31)]
+    assert dec and all(r.filing_date_estimated for r in dec)  # lagged by the rule instead
+
+
+def test_an_unreadable_period_label_fails_loudly():
+    bad = fx("financials_quarterly_p2")
+    bad["periods"] = ["sometime"]
+    bad["data"] = {"Sales": {"sometime": 1.0}}
+    with pytest.raises(TapetideError, match="period"):
+        parse_financials(bad, "quarterly")
+
+
+# ── loading ───────────────────────────────────────────────────────────────────
+
+
+def test_load_follows_next_to_stores_every_page_and_writes_filing_dated_rows(seeded):
+    fake = FakeTapetide(tcs_answers())
+    result = run(seeded, [TCS], fake)
+    fin = [a for t, a in fake.calls if t == "get_financials"]
+    assert [a["section"] for a in fin] == [
+        "quarterly", "quarterly", "profit_loss", "balance_sheet", "cash_flow", "ratios"]
+    assert fin[1]["to"] == "2024-03-31" and fin[0]["from"] == "2015-01-01"
+    assert all(a["symbol"] == TCS for a in fin)
+    assert "detail" not in fin[0] and fin[3]["detail"] is True
+    assert result.calls == len(fake.calls) == 8  # 6 financials + pledge + shareholding
+    pages = seeded.scalar(select(func.count()).select_from(Snapshot).where(
+        Snapshot.source == "TAPETIDE", Snapshot.endpoint == "get_financials"))
+    assert pages == 6
+    assert seeded.scalar(select(func.count()).select_from(Fundamental)) == result.rows_written
+    assert result.rows_written == 9 + 4  # quarterly (one null skipped) + balance sheet
+
+
+def test_a_number_is_invisible_before_its_filing_date(seeded):
+    run(seeded, [TCS], FakeTapetide(tcs_answers()))
+    assert fundamental_on(seeded, TCS, "quarterly", "sales", dt.date(2024, 1, 10)) is None
+    assert fundamental_on(seeded, TCS, "quarterly", "sales", dt.date(2024, 1, 11)) == (
+        dt.date(2023, 12, 31), 60583.0)
+    # March 2024 has no filing date: it appears only on quarter end + 60
+    assert fundamental_on(seeded, TCS, "quarterly", "sales", dt.date(2024, 5, 29)) == (
+        dt.date(2023, 12, 31), 60583.0)
+    assert fundamental_on(seeded, TCS, "quarterly", "sales", dt.date(2024, 5, 30)) == (
+        dt.date(2024, 3, 31), 61237.0)
+
+
+def test_rerunning_writes_nothing_and_calls_nothing(seeded):
+    fake = FakeTapetide(tcs_answers())
+    run(seeded, [TCS], fake)
+    calls = len(fake.calls)
+    later = run(seeded, [TCS], fake, now=NOW + dt.timedelta(days=1))
+    assert (later.rows_written, later.calls, len(fake.calls)) == (0, 0, calls)
+    assert later.reused == 7
+
+
+def test_a_restatement_is_a_new_row_and_the_original_stays(seeded):
+    run(seeded, [TCS], FakeTapetide(tcs_answers()))
+    restated = tcs_answers()
+    p2 = restated[("get_financials", TCS, "quarterly|to=2024-03-31")]
+    p2["data"]["Sales"]["2023-12-31"] = 60000.0
+    p2["availability"]["2023-12-31"] = {"available_from": "2024-07-11"}
+    load_fundamentals(seeded, [TCS], since=SINCE + dt.timedelta(days=1),
+                      now=NOW + dt.timedelta(days=1), _mcp_caller=FakeTapetide(restated),
+                      _budget=400)
+    rows = seeded.scalars(select(Fundamental.value).where(
+        Fundamental.isin == TCS, Fundamental.field == "sales",
+        Fundamental.period_end == dt.date(2023, 12, 31)).order_by(Fundamental.filing_date))
+    assert list(rows) == [60583.0, 60000.0]
+    dec = dt.date(2023, 12, 31)
+    assert fundamental_on(seeded, TCS, "quarterly", "sales", dt.date(2024, 7, 10),
+                          period_end=dec)[1] == 60583.0
+    assert fundamental_on(seeded, TCS, "quarterly", "sales", dt.date(2024, 7, 11),
+                          period_end=dec)[1] == 60000.0
+
+
+def test_a_changed_value_under_the_same_filing_date_keeps_the_original_and_is_counted(seeded):
+    run(seeded, [TCS], FakeTapetide(tcs_answers()))
+    changed = tcs_answers()
+    changed[("get_financials", TCS, "quarterly|to=2024-03-31")]["data"]["Sales"][
+        "2023-12-31"] = 1.0
+    result = load_fundamentals(seeded, [TCS], since=SINCE + dt.timedelta(days=1),
+                               now=NOW + dt.timedelta(days=1),
+                               _mcp_caller=FakeTapetide(changed), _budget=400)
+    assert result.conflicts == 1
+    assert fundamental_on(seeded, TCS, "quarterly", "sales", dt.date(2024, 2, 1))[1] == 60583.0
+
+
+def test_the_run_stops_at_the_budget_and_resumes_without_paying_twice(seeded):
+    fake = FakeTapetide(tcs_answers())
+    first = run(seeded, [TCS, PLEDGED], fake, budget=5)
+    assert (first.budget_stopped, first.calls) == (True, 5)
+    used = seeded.scalar(select(ApiUsage.calls).where(ApiUsage.source == "TAPETIDE"))
+    assert used == 5
+    second = run(seeded, [TCS, PLEDGED], fake, budget=400, now=NOW + dt.timedelta(days=1))
+    assert (second.budget_stopped, second.remaining) == (False, 0)
+    assert first.calls + second.calls == len(fake.calls) == 15  # 7 + 8 (2 TCS q pages)
+    status = seeded.scalars(select(DataAudit.status).where(DataAudit.job == "fundamentals")
+                            .order_by(DataAudit.id)).all()
+    assert [s for s in status if s != "STARTED"] == ["DEGRADED", "OK"]
+
+
+def test_tapetides_quota_stops_the_run_like_the_budget(seeded):
+    import httpx
+
+    request = httpx.Request("POST", "https://mcp.example/mcp")
+    answers = tcs_answers()
+    answers[("get_financials", TCS, "profit_loss")] = httpx.HTTPStatusError(
+        "429", request=request, response=httpx.Response(429, request=request))
+    result = run(seeded, [TCS], FakeTapetide(answers))
+    assert (result.quota_stopped, result.errors) == (True, {})
+    assert result.remaining == 6  # profit_loss, 3 more annual sections, pledge, holding
+
+
+def test_every_run_records_the_restatement_caveat_in_data_audit(seeded):
+    run(seeded, [TCS], FakeTapetide(tcs_answers()))
+    note = seeded.scalar(select(DataAudit.error).where(
+        DataAudit.job == "fundamentals", DataAudit.status == "OK"))
+    assert note and RESTATEMENT_CAVEAT in note
+
+
+def test_a_stock_tapetide_does_not_know_is_stored_once_and_not_retried(seeded):
+    answers = {("get_financials", TCS, "quarterly"):
+               TapetideError("returned an error: Error: Stock not found: INE467B01029.")}
+    fake = FakeTapetide(answers)
+    first = run(seeded, [TCS], fake, kinds=("quarterly",))
+    again = run(seeded, [TCS], fake, kinds=("quarterly",), now=NOW + dt.timedelta(days=1))
+    assert (first.not_found, again.not_found, len(fake.calls)) == ([TCS], [TCS], 1)
+
+
+# ── pledge, shareholding, lender metrics ──────────────────────────────────────
+
+
+def test_pledge_and_shareholding_quarters_land_with_their_filing_dates(seeded):
+    fake = FakeTapetide({
+        ("get_promoter_pledge", PLEDGED, ""): fx("promoter_pledge"),
+        ("get_shareholding", PLEDGED, ""): fx("shareholding"),
+    })
+    run(seeded, [PLEDGED], fake, kinds=("pledge", "shareholding"))
+    assert fundamental_on(seeded, PLEDGED, "pledge", "promoter_pct_pledged",
+                          dt.date(2024, 4, 19)) == (dt.date(2024, 3, 31), 12.5)
+    # June 2024 pledge has no filing date: quarter end + 45
+    assert fundamental_on(seeded, PLEDGED, "pledge", "promoter_pct_pledged",
+                          dt.date(2024, 8, 13))[1] == 12.5
+    assert fundamental_on(seeded, PLEDGED, "pledge", "promoter_pct_pledged",
+                          dt.date(2024, 8, 14))[1] == 18.0
+    assert fundamental_on(seeded, PLEDGED, "shareholding", "fii",
+                          dt.date(2024, 7, 15)) == (dt.date(2024, 6, 30), 12.1)
+    pledge_args = [a for t, a in fake.calls if t == "get_promoter_pledge"]
+    assert pledge_args == [{"symbol": PLEDGED, "quarters": 60}]  # events are not paged
+
+
+def test_lender_metrics_page_by_cursor_keep_the_basis_and_skip_doubtful_values(seeded):
+    fake = FakeTapetide({
+        ("get_lender_metrics", LENDER, ""): fx("lender_p1"),
+        ("get_lender_metrics", LENDER, "|cursor=c2"): fx("lender_p2"),
+    })
+    result = run(seeded, [LENDER], fake, kinds=("lender",), lenders=frozenset({LENDER}))
+    args = [a for t, a in fake.calls if t == "get_lender_metrics"]
+    assert args[1] == args[0] | {"cursor": "c2"}  # every other argument unchanged
+    assert result.doubtful == 1
+    assert fundamental_on(seeded, LENDER, "lender", "standalone:gross_npa_pct",
+                          dt.date(2024, 1, 20)) == (dt.date(2023, 12, 31), 1.26)
+    assert fundamental_on(seeded, LENDER, "lender", "standalone:cet1_pct",
+                          dt.date(2025, 1, 1)) is None
+    assert fundamental_on(seeded, LENDER, "lender", "consolidated:nim_pct",
+                          dt.date(2024, 4, 20))[1] == 3.4
+
+
+def test_lender_metrics_are_fetched_only_for_lenders(seeded):
+    fake = FakeTapetide()
+    run(seeded, [TCS, LENDER], fake, kinds=("lender",), lenders=frozenset({LENDER}))
+    assert [a["symbol"] for t, a in fake.calls] == [LENDER]
+
+
+# ── the call plan ─────────────────────────────────────────────────────────────
+
+
+def test_tasks_go_endpoint_by_endpoint_so_every_stock_gets_quarterly_first():
+    tasks = plan_tasks([PLEDGED, TCS, LENDER], lenders=frozenset({LENDER}))
+    assert [t.kind for t in tasks[:3]] == ["quarterly"] * 3
+    assert [t.isin for t in tasks[:3]] == sorted([PLEDGED, TCS, LENDER])
+    kinds = [t.kind for t in tasks]
+    assert kinds.count("lender") == 1 and len(tasks) == 3 * 7 + 1
+
+
+def test_the_plan_counts_calls_per_endpoint_and_days_on_each_plan():
+    isins = [f"INE{n:06d}01010" for n in range(1000)]
+    lenders = frozenset(isins[:100])
+    plan = plan_calls(isins, lenders=lenders, start=dt.date(2026, 12, 3))
+    assert plan.calls["quarterly"] == 1000 and plan.calls["lender"] == 200  # 2 pages assumed
+    assert plan.total == 1000 * 7 + 200
+    starter, pro = plan.days["Starter"], plan.days["Pro"]
+    # Starter: 400/day but 5,000 per rolling 30 days, so 7,200 calls take 30 days + 6 more
+    assert starter == days_needed(7200, daily=400, monthly=5000, start=dt.date(2026, 12, 3))
+    assert starter == 36 and pro == 6
+
+
+def test_the_plan_counts_only_what_is_not_stored_yet(seeded):
+    run(seeded, [TCS], FakeTapetide(tcs_answers()))
+    plan = plan_calls([TCS, PLEDGED], lenders=frozenset(), start=dt.date(2026, 12, 3),
+                      session=seeded, since=SINCE)
+    assert plan.calls["quarterly"] == 1 and plan.total == 7
+
+
+def test_days_needed_respects_calls_already_used_in_the_window():
+    used = {dt.date(2026, 11, 25): 400, dt.date(2026, 11, 26): 400, dt.date(2026, 12, 1): 400}
+    assert days_needed(400, daily=400, monthly=5000, start=dt.date(2026, 12, 2), used=used) == 1
+    assert days_needed(4000, daily=400, monthly=1200, start=dt.date(2026, 12, 2),
+                       used=used) > 10

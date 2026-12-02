@@ -1,0 +1,12 @@
+{
+  "symbol": "INE467B01029",
+  "section": "quarterly",
+  "periods": ["2023-12-31", "2024-03-31"],
+  "data": {
+    "Sales": {"2023-12-31": 60583.0, "2024-03-31": 61237.0},
+    "Net Profit": {"2023-12-31": 11097.0, "2024-03-31": 12502.0}
+  },
+  "availability": {"2023-12-31": {"available_from": "2024-01-11"}},
+  "eps_basis": "as_reported",
+  "meta": {"has_more": false, "next_to": null}
+}

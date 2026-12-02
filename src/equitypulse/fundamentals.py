@@ -1,0 +1,488 @@
+"""T22: fundamentals, pledge, shareholding and lender metrics from Tapetide, filing-date lagged.
+
+Every number lands in `fundamentals` with the date it became public (`available_from`), so a
+factor for date D can read only rows with `filing_date <= D`. Without a filing date the SEBI
+results deadline stands in (quarter end + 45 days, Q4 and annual + 60) and the row is marked
+estimated: later than reality at worst, never earlier. Raw responses stay in `snapshots` (via
+call_tool). A restatement filed later is a new row; the original stays.
+"""
+
+from __future__ import annotations
+
+import calendar
+import datetime as dt
+import re
+from collections.abc import Callable, Iterable
+from typing import Any
+
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from equitypulse.audit import AuditContext
+from equitypulse.calendar import today_ist
+from equitypulse.db.models import ApiUsage, Fundamental, Security, Snapshot
+from equitypulse.snapshots import store_snapshot
+from equitypulse.sources import tapetide
+from equitypulse.sources.tapetide import (
+    ANNUAL_SECTIONS,
+    FINANCIAL_SECTIONS,
+    BudgetExceededError,
+    TapetideError,
+    TapetideQuotaError,
+)
+
+JOB = "fundamentals"
+SOURCE = tapetide.SOURCE
+HISTORY_FROM = dt.date(2015, 1, 1)  # the tools' history starts at FY2015
+LENDER_FROM = dt.date(2021, 1, 1)  # NBFCs from 2021, banks from 2022
+MAX_PAGES = 10
+NOT_FOUND = "not found"
+RESTATEMENT_CAVEAT = (
+    "Restatement look-ahead: Tapetide gives each period's original available_from, but a "
+    "figure may already include a later restatement. Every output using fundamentals states it."
+)
+
+# Order of the run and the plan: quarterly P&L first for every stock (Reported growth needs
+# it), then the annual statements, lender metrics (lenders only), pledge, shareholding.
+KINDS: tuple[str, ...] = (*FINANCIAL_SECTIONS, "lender", "pledge", "shareholding")
+TOOLS = {**{s: "get_financials" for s in FINANCIAL_SECTIONS}, "lender": "get_lender_metrics",
+         "pledge": "get_promoter_pledge", "shareholding": "get_shareholding"}
+
+
+# ── filing dates ──────────────────────────────────────────────────────────────
+
+
+def estimated_filing_date(period_end: dt.date, statement: str) -> dt.date:
+    """SEBI results deadlines: 45 days after a quarter, 60 after Q4 (March) or a full year."""
+    annual = statement in ANNUAL_SECTIONS or period_end.month == 3
+    return period_end + dt.timedelta(days=60 if annual else 45)
+
+
+def _month_end(year: int, month: int) -> dt.date:
+    return dt.date(year, month, calendar.monthrange(year, month)[1])
+
+
+_MONTHS = {m.lower(): i for i, m in enumerate(calendar.month_abbr) if m}
+
+
+def period_end_of(label: str) -> dt.date:
+    """'2024-03-31', '2024-03', 'Mar 2024', 'Mar-24', 'FY2024' or 'FY24' (year to March)."""
+    text = str(label).strip()
+    try:
+        return dt.date.fromisoformat(text)
+    except ValueError:
+        pass
+    if m := re.fullmatch(r"(\d{4})-(\d{2})", text):
+        return _month_end(int(m[1]), int(m[2]))
+    if m := re.fullmatch(r"([A-Za-z]{3})[a-z]*[ -](\d{2}|\d{4})", text):
+        month = _MONTHS.get(m[1].lower())
+        if month:
+            year = int(m[2]) + (2000 if len(m[2]) == 2 else 0)
+            return _month_end(year, month)
+    if m := re.fullmatch(r"FY ?(\d{2}|\d{4})", text, re.IGNORECASE):
+        return dt.date(int(m[1]) + (2000 if len(m[1]) == 2 else 0), 3, 31)
+    raise TapetideError(f"unreadable period label {label!r}")
+
+
+def _date(value: Any) -> dt.date | None:
+    if not value:
+        return None
+    try:
+        return dt.date.fromisoformat(str(value)[:10])
+    except ValueError as exc:
+        raise TapetideError(f"unreadable available_from {value!r}") from exc
+
+
+def _field(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(name).lower()).strip("_")[:64]
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if out == out else None  # NaN is no number
+
+
+# ── parsing ───────────────────────────────────────────────────────────────────
+
+
+class Row(BaseModel):
+    period_end: dt.date
+    statement: str
+    field: str
+    filing_date: dt.date
+    filing_date_estimated: bool
+    value: float
+
+
+def _row(period_end: dt.date, statement: str, field: str, value: float,
+         available: dt.date | None) -> Row:
+    """A filing date before the period ended is impossible: it is replaced by the rule."""
+    estimated = available is None or available <= period_end
+    filing = estimated_filing_date(period_end, statement) if estimated else available
+    assert filing is not None
+    return Row(period_end=period_end, statement=statement, field=field, value=value,
+               filing_date=filing, filing_date_estimated=estimated)
+
+
+def _availability(section: dict[str, Any]) -> dict[str, Any]:
+    raw = section.get("availability") or {}
+    if isinstance(raw, list):
+        return {str(a.get("period")): a.get("available_from") for a in raw if isinstance(a, dict)}
+    if isinstance(raw.get("available_from"), dict):
+        return dict(raw["available_from"])
+    return {k: (v.get("available_from") if isinstance(v, dict) else v) for k, v in raw.items()}
+
+
+def parse_financials(payload: dict[str, Any], section: str) -> list[Row]:
+    """`data` {row: {period: value}} with `availability` per period."""
+    body = (payload.get("sections") or {}).get(section) or payload.get(section) or payload
+    data = body.get("data") or {}
+    if not isinstance(data, dict):
+        raise TapetideError(f"get_financials {section}: data is not a table")
+    available = _availability(body)
+    rows = []
+    for name, by_period in data.items():
+        for label, raw in (by_period or {}).items():
+            value = _number(raw)
+            if value is None:
+                continue
+            end = period_end_of(label)
+            rows.append(_row(end, section, _field(name), value, _date(available.get(label))))
+    return rows
+
+
+def _dated_records(records: Iterable[Any], statement: str, *, date_keys: tuple[str, ...],
+                   skip: frozenset[str]) -> list[Row]:
+    rows = []
+    for rec in records:
+        if not isinstance(rec, dict):
+            continue
+        label = next((rec[k] for k in date_keys if rec.get(k)), None)
+        if label is None:
+            raise TapetideError(f"{statement}: a record has no period ({sorted(rec)})")
+        end = period_end_of(label)
+        available = _date(rec.get("available_from"))
+        for key, raw in rec.items():
+            value = _number(raw)
+            if key in skip or value is None:
+                continue
+            rows.append(_row(end, statement, _field(key), value, available))
+    return rows
+
+
+_PERIOD_KEYS = ("quarter_end", "period_end", "period", "quarter", "date")
+_NOT_VALUES = frozenset(_PERIOD_KEYS) | {"available_from", "type"}
+
+
+def parse_pledge(payload: dict[str, Any]) -> list[Row]:
+    return _dated_records(payload.get("quarters") or [], "pledge", date_keys=_PERIOD_KEYS,
+                          skip=_NOT_VALUES)
+
+
+def parse_shareholding(payload: dict[str, Any]) -> list[Row]:
+    records = [r for r in payload.get("data") or [] if (r.get("type") or "quarterly")
+               == "quarterly"]
+    return _dated_records(records, "shareholding", date_keys=_PERIOD_KEYS, skip=_NOT_VALUES)
+
+
+def parse_lender(payload: dict[str, Any]) -> tuple[list[Row], int]:
+    """Long rows (period_end, metric, value, basis, available_from, quality). A value Tapetide
+    marks doubtful (`quality`) is skipped and counted, never stored."""
+    rows, doubtful = [], 0
+    for rec in payload.get("data") or []:
+        value = _number(rec.get("value"))
+        if value is None:
+            continue
+        if rec.get("quality"):
+            doubtful += 1
+            continue
+        end = period_end_of(next(rec[k] for k in _PERIOD_KEYS if rec.get(k)))
+        name = _field(rec["metric"])
+        field = f"{rec['basis']}:{name}" if rec.get("basis") else name
+        rows.append(_row(end, "lender", field, value, _date(rec.get("available_from"))))
+    return rows, doubtful
+
+
+# ── fetching one task ─────────────────────────────────────────────────────────
+
+
+class Task(BaseModel):
+    isin: str
+    kind: str
+
+
+def plan_tasks(isins: Iterable[str], *, lenders: frozenset[str],
+               kinds: Iterable[str] = KINDS) -> list[Task]:
+    """Endpoint by endpoint, stocks in ISIN order, lender metrics only for lenders."""
+    chosen = [k for k in KINDS if k in set(kinds)]
+    stocks = sorted(set(isins))
+    return [Task(isin=i, kind=k) for k in chosen for i in stocks
+            if k != "lender" or i in lenders]
+
+
+def _first_entity(task: Task) -> str:
+    """The snapshot entity of a task's first page (the wrappers' keys)."""
+    if task.kind in FINANCIAL_SECTIONS:
+        return f"{task.isin}:{task.kind}:from={HISTORY_FROM.isoformat()}"
+    return {"lender": f"{task.isin}:{LENDER_FROM.isoformat()}",
+            "pledge": f"{task.isin}:q60", "shareholding": f"{task.isin}:quarterly"}[task.kind]
+
+
+def _fetch(session: Session, task: Task, **kw: Any) -> list[dict[str, Any]]:
+    """Every page of one task (each page a budgeted call unless stored since the run began)."""
+    isin, kind = task.isin, task.kind
+    if kind == "pledge":
+        return [tapetide.get_promoter_pledge(session, isin, **kw)]
+    if kind == "shareholding":
+        return [tapetide.get_shareholding(session, isin, **kw)]
+    pages: list[dict[str, Any]] = []
+    cursor: Any = None
+    for _ in range(MAX_PAGES):
+        if kind == "lender":
+            page = tapetide.get_lender_metrics(session, isin, date_from=LENDER_FROM,
+                                               cursor=cursor, **kw)
+        else:
+            page = tapetide.get_financials(session, isin, kind, date_from=HISTORY_FROM,
+                                           date_to=cursor, **kw)
+        pages.append(page)
+        meta = page.get("meta") or {}
+        nxt = meta.get("next_cursor") if kind == "lender" else meta.get("next_to")
+        if not meta.get("has_more") or not nxt or "not_found" in page:
+            return pages
+        cursor = nxt if kind == "lender" else _date(nxt)
+    raise TapetideError(f"{TOOLS[kind]} {kind} for {isin} still has more after {MAX_PAGES} pages")
+
+
+def _parse(task: Task, pages: list[dict[str, Any]]) -> tuple[list[Row], int]:
+    rows: list[Row] = []
+    doubtful = 0
+    for page in pages:
+        if task.kind in FINANCIAL_SECTIONS:
+            rows += parse_financials(page, task.kind)
+        elif task.kind == "pledge":
+            rows += parse_pledge(page)
+        elif task.kind == "shareholding":
+            rows += parse_shareholding(page)
+        else:
+            got, bad = parse_lender(page)
+            rows, doubtful = rows + got, doubtful + bad
+    return rows, doubtful
+
+
+def _write(session: Session, isin: str, rows: list[Row], now: dt.datetime | None) -> tuple[int,
+                                                                                         int]:
+    """Insert rows not yet stored. The same key with another value keeps the original (counted
+    as a conflict): a correction must arrive with a later filing date to count."""
+    written = conflicts = 0
+    seen: set[tuple[Any, ...]] = set()
+    for r in rows:
+        key = (isin, r.period_end, r.statement, r.field, r.filing_date)
+        if key in seen:
+            continue
+        seen.add(key)
+        old = session.get(Fundamental, key)
+        if old is not None:
+            conflicts += int(abs(old.value - r.value) > 1e-9 * max(1.0, abs(old.value)))
+            continue
+        extra = {"fetched_at": now} if now is not None else {}
+        session.add(Fundamental(isin=isin, period_end=r.period_end, statement=r.statement,
+                                field=r.field, filing_date=r.filing_date,
+                                filing_date_estimated=r.filing_date_estimated, value=r.value,
+                                source=SOURCE, **extra))
+        written += 1
+    return written, conflicts
+
+
+# ── the run ───────────────────────────────────────────────────────────────────
+
+
+class FundamentalsRunResult(BaseModel):
+    tasks: int
+    fetched: int = 0
+    reused: int = 0
+    calls: int = 0
+    rows_written: int = 0
+    estimated_dates: int = 0
+    conflicts: int = 0
+    doubtful: int = 0
+    remaining: int = 0
+    budget_stopped: bool = False
+    quota_stopped: bool = False
+    not_found: list[str] = Field(default_factory=list)
+    errors: dict[str, str] = Field(default_factory=dict)
+
+
+def _calls_so_far(session: Session) -> int:
+    return int(session.scalar(select(func.coalesce(func.sum(ApiUsage.calls), 0)).where(
+        ApiUsage.source == SOURCE)) or 0)
+
+
+def load_fundamentals(
+    session: Session,
+    isins: Iterable[str],
+    *,
+    since: dt.date,
+    lenders: frozenset[str] = frozenset(),
+    kinds: Iterable[str] = KINDS,
+    now: dt.datetime | None = None,
+    progress: Callable[[str], None] = lambda _msg: None,
+    **kw: Any,
+) -> FundamentalsRunResult:
+    """Run the plan, committing after each task so a run can stop at the budget (ours or
+    Tapetide's quota) and resume another day. `since` is the run's first day: any page stored
+    on or after it is reused, so re-running is free and writes nothing new. A tool error for one
+    stock is recorded and the run moves on; "not found" is stored once and never retried."""
+    tasks = plan_tasks(isins, lenders=lenders, kinds=kinds)
+    result = FundamentalsRunResult(tasks=len(tasks))
+    known = set(session.scalars(select(Security.isin)))
+    with AuditContext(session, job=JOB, source=SOURCE, as_of=today_ist(now), now=now) as ctx:
+        ctx.note = RESTATEMENT_CAVEAT
+        for n, task in enumerate(tasks):
+            key = f"{task.isin} {task.kind}"
+            if task.isin not in known:
+                result.errors[key] = "no securities row"
+                continue
+            before = _calls_so_far(session)
+            try:
+                pages = _fetch(session, task, now=now, reuse_since=since, **kw)
+            except TapetideQuotaError as exc:
+                result.quota_stopped, result.remaining = True, len(tasks) - n
+                ctx.note = (f"Tapetide quota reached with {result.remaining} tasks left. "
+                            f"{RESTATEMENT_CAVEAT}")
+                progress(f"Tapetide quota reached with {result.remaining} left: {exc}")
+                break
+            except BudgetExceededError as exc:
+                result.budget_stopped, result.remaining = True, len(tasks) - n
+                progress(f"stopped at the budget with {result.remaining} left: {exc}")
+                break
+            except TapetideError as exc:
+                result.calls += _calls_so_far(session) - before
+                if NOT_FOUND in str(exc).lower():
+                    store_snapshot(session, source=SOURCE, endpoint=TOOLS[task.kind],
+                                   entity=_first_entity(task), as_of=today_ist(now),
+                                   payload={"not_found": str(exc)[:300]}, fetched_at=now)
+                    result.not_found.append(task.isin)
+                else:
+                    result.errors[key] = str(exc)[:300]
+                session.commit()
+                continue
+            calls = _calls_so_far(session) - before
+            result.calls += calls
+            if calls:
+                result.fetched += 1
+            else:
+                result.reused += 1
+            if any("not_found" in p for p in pages):
+                result.not_found.append(task.isin)
+                continue
+            try:
+                rows, doubtful = _parse(task, pages)
+            except TapetideError as exc:
+                result.errors[key] = str(exc)[:300]
+                session.commit()
+                continue
+            written, conflicts = _write(session, task.isin, rows, now)
+            session.commit()
+            result.rows_written += written
+            result.conflicts += conflicts
+            result.doubtful += doubtful
+            result.estimated_dates += sum(r.filing_date_estimated for r in rows)
+            if calls:
+                progress(f"{n + 1}/{len(tasks)} {key}: {len(rows)} values, {written} new")
+        result.not_found = sorted(set(result.not_found))
+        ctx.rows_in = result.fetched + result.reused
+        ctx.rows_written = result.rows_written
+        ctx.anomaly_count = len(result.errors) + result.conflicts + result.doubtful
+        ctx.degraded = bool(result.errors) or result.budget_stopped or result.quota_stopped
+    session.commit()
+    return result
+
+
+def fundamental_on(
+    session: Session, isin: str, statement: str, field: str, day: dt.date,
+    *, period_end: dt.date | None = None,
+) -> tuple[dt.date, float] | None:
+    """(period_end, value) of the latest period public on `day` (or of `period_end`), as known
+    on `day`: its latest filing with filing_date <= day. Nothing filed later is visible."""
+    query = select(Fundamental.period_end, Fundamental.value).where(
+        Fundamental.isin == isin, Fundamental.statement == statement, Fundamental.field == field,
+        Fundamental.filing_date <= day,
+    )
+    if period_end is not None:
+        query = query.where(Fundamental.period_end == period_end)
+    row = session.execute(query.order_by(
+        Fundamental.period_end.desc(), Fundamental.filing_date.desc()).limit(1)).first()
+    return None if row is None else (row[0], row[1])
+
+
+# ── the call plan ─────────────────────────────────────────────────────────────
+
+# Pages per task, before the live checks: 60 periods per page cover FY2015 on (about 47
+# quarters, 12 years); lender metrics are long rows (metric x quarter x basis), so 2 assumed.
+PAGES = {**{s: 1 for s in FINANCIAL_SECTIONS}, "lender": 2, "pledge": 1, "shareholding": 1}
+PLANS = {"Starter": (400, 5000), "Pro": (1200, None)}  # (calls/day, calls per rolling 30 days)
+
+
+def days_needed(calls: int, *, daily: int, monthly: int | None, start: dt.date,
+                used: dict[dt.date, int] | None = None) -> int:
+    """Days from `start` until `calls` more calls fit under the daily budget and the monthly
+    budget counted over a rolling 30 days (the guard's rule), given calls already `used`."""
+    spent = dict(used or {})
+    day, n = start, 0
+    while calls > 0:
+        n += 1
+        room = daily - spent.get(day, 0)
+        if monthly is not None:
+            window = sum(v for d, v in spent.items()
+                         if day - dt.timedelta(days=tapetide.MONTHLY_WINDOW_DAYS - 1) <= d <= day)
+            room = min(room, monthly - window)
+        take = max(0, min(room, calls))
+        spent[day] = spent.get(day, 0) + take
+        calls -= take
+        day += dt.timedelta(days=1)
+        if n > 3650:
+            raise ValueError("plan never finishes: a budget is zero")
+    return n
+
+
+class CallPlan(BaseModel):
+    stocks: int
+    lenders: int
+    tasks: int
+    calls: dict[str, int]
+    total: int
+    days: dict[str, int]
+    order: list[str]
+
+
+def plan_calls(
+    isins: Iterable[str],
+    *,
+    lenders: frozenset[str],
+    start: dt.date,
+    used: dict[dt.date, int] | None = None,
+    session: Session | None = None,
+    since: dt.date | None = None,
+) -> CallPlan:
+    """Calls per endpoint and days needed on each plan. With a session and the run's `since`,
+    tasks whose first page is already stored are left out (resume-safe)."""
+    stocks = sorted(set(isins))
+    tasks = plan_tasks(stocks, lenders=lenders)
+    if session is not None and since is not None:
+        stored = {(e, t) for e, t in session.execute(select(Snapshot.entity, Snapshot.endpoint)
+                  .where(Snapshot.source == SOURCE, Snapshot.as_of >= since))}
+        tasks = [t for t in tasks if (_first_entity(t), TOOLS[t.kind]) not in stored]
+    calls = {k: 0 for k in KINDS}
+    for t in tasks:
+        calls[t.kind] += PAGES[t.kind]
+    total = sum(calls.values())
+    days = {name: days_needed(total, daily=d, monthly=m, start=start, used=used)
+            for name, (d, m) in PLANS.items()}
+    return CallPlan(stocks=len(stocks), lenders=len(lenders & set(stocks)), tasks=len(tasks),
+                    calls=calls, total=total, days=days, order=list(KINDS))

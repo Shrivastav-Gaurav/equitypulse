@@ -1,0 +1,12 @@
+{
+  "symbol": "INE000P01011",
+  "quarters": [
+    {"quarter_end": "2024-03-31", "promoter_pct_pledged": 12.5,
+     "pct_total_shares_pledged": 6.1, "available_from": "2024-04-19"},
+    {"quarter_end": "2024-06-30", "promoter_pct_pledged": 18.0,
+     "pct_total_shares_pledged": 8.8, "available_from": null}
+  ],
+  "events": [{"date": "2024-05-02", "type": "creation", "shares": 1000000}],
+  "events_page": {"next_offset": 10, "has_more": true},
+  "field_notes": {"pct_total_shares_pledged": "all pledged shares, any holder"}
+}

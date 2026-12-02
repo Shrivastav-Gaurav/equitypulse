@@ -1,0 +1,11 @@
+{
+  "symbol": "INE467B01029",
+  "section": "balance_sheet",
+  "periods": ["FY2023", "Mar 2024"],
+  "data": {
+    "Borrowings": {"FY2023": 7688.0, "Mar 2024": 8021.0},
+    "Trade Receivables": {"FY2023": 41166.0, "Mar 2024": 44434.0}
+  },
+  "availability": {"Mar 2024": "2024-04-12"},
+  "meta": {"has_more": false, "next_to": null}
+}

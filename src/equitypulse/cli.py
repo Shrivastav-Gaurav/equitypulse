@@ -408,6 +408,88 @@ def index_history(
         raise typer.Exit(2)
 
 
+def _fundamentals_universe(session: Any) -> tuple[set[str], frozenset[str]]:
+    """Every past and present Nifty 500 member (Tapetide spells and the merged history), and
+    the lenders among them. "Financial Services" also holds insurers, AMCs and exchanges, so
+    lender calls are over-counted; their empty answers cost one call each."""
+    from sqlalchemy import select
+
+    from equitypulse.db.models import Security
+    from equitypulse.index_history import history_members
+    from equitypulse.membership_merge import MERGED
+
+    isins = (history_members(session, "NIFTY500")
+             | history_members(session, "NIFTY500", source=MERGED))
+    lenders = frozenset(session.scalars(select(Security.isin).where(
+        Security.isin.in_(isins), Security.sector == "Financial Services")))
+    return isins, lenders
+
+
+@app.command("fundamentals-plan")
+def fundamentals_plan(
+    since: dt.date = typer.Option(  # noqa: B008
+        ..., "--since", formats=["%Y-%m-%d"],
+        help="First day of the run: pages stored on or after it count as done",
+    ),
+) -> None:
+    """T22: calls per endpoint, their order and the days needed on Starter and Pro. Reads only."""
+    from sqlalchemy import select
+
+    from equitypulse.calendar import today_ist
+    from equitypulse.db.models import ApiUsage
+    from equitypulse.db.session import session_factory
+    from equitypulse.fundamentals import PAGES, plan_calls
+
+    with session_factory()() as session:
+        isins, lenders = _fundamentals_universe(session)
+        used = {d: c for d, c in session.execute(select(ApiUsage.date, ApiUsage.calls).where(
+            ApiUsage.source == "TAPETIDE"))}
+        plan = plan_calls(isins, lenders=lenders, start=today_ist(), used=used,
+                          session=session, since=since)
+    typer.echo(f"{plan.stocks} stocks ({plan.lenders} in Financial Services), "
+               f"{plan.tasks} tasks left")
+    for kind in plan.order:
+        typer.echo(f"  {kind:<13} {plan.calls[kind]:>6} calls ({PAGES[kind]} page(s) each)")
+    typer.echo(f"  total         {plan.total:>6} calls")
+    for name, days in plan.days.items():
+        typer.echo(f"  {name}: {days} days")
+
+
+@app.command("fundamentals")
+def fundamentals(
+    since: dt.date = typer.Option(  # noqa: B008
+        ..., "--since", formats=["%Y-%m-%d"],
+        help="First day of this run: responses fetched on or after it are reused",
+    ),
+) -> None:
+    """T22: load fundamentals, lender metrics, pledge and shareholding for the point-in-time
+    universe, within the budget. Safe to re-run daily until nothing is left."""
+    from equitypulse.db.session import session_factory
+    from equitypulse.fundamentals import RESTATEMENT_CAVEAT, load_fundamentals
+
+    with session_factory()() as session:
+        isins, lenders = _fundamentals_universe(session)
+        if not isins:
+            typer.echo("No point-in-time universe loaded (T19).", err=True)
+            raise typer.Exit(1)
+        result = load_fundamentals(session, isins, since=since, lenders=lenders,
+                                   progress=typer.echo)
+    typer.echo(
+        f"Fundamentals: {result.fetched} fetched, {result.reused} reused, {result.calls} calls, "
+        f"{result.rows_written} values written ({result.estimated_dates} with an estimated "
+        f"filing date), {result.conflicts} conflicts, {result.doubtful} doubtful skipped, "
+        f"{result.remaining} tasks left, {len(result.not_found)} not found, "
+        f"{len(result.errors)} errors"
+    )
+    if result.quota_stopped:
+        typer.echo(f"  Tapetide quota reached: {result.remaining} left for the next run")
+    for key, err in result.errors.items():
+        typer.echo(f"  error {key}: {err}")
+    typer.echo(f"  {RESTATEMENT_CAVEAT}")
+    if result.remaining or result.errors:
+        raise typer.Exit(2)
+
+
 @app.command("ic-smoke")
 def ic_smoke(
     from_date: dt.date = typer.Option(  # noqa: B008

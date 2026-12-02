@@ -1,0 +1,8 @@
+{
+  "symbol": "INE000L01011",
+  "data": [
+    {"period_end": "2024-03-31", "metric": "nim_pct", "value": 3.4, "basis": "consolidated",
+     "available_from": "2024-04-20", "computed": true, "quality": null}
+  ],
+  "meta": {"has_more": false, "next_cursor": null, "field_notes": {}}
+}
