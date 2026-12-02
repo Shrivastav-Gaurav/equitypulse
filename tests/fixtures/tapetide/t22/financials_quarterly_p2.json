@@ -1,12 +1,23 @@
 {
-  "symbol": "INE467B01029",
-  "section": "quarterly",
-  "periods": ["2023-12-31", "2024-03-31"],
   "data": {
-    "Sales": {"2023-12-31": 60583.0, "2024-03-31": 61237.0},
-    "Net Profit": {"2023-12-31": 11097.0, "2024-03-31": 12502.0}
+    "symbol": "INE467B01029",
+    "section": "quarterly",
+    "statement": "income_statement",
+    "period_type": "quarter",
+    "periods": ["2023-12-31", "2024-03-31"],
+    "basis": ["consolidated", "consolidated"],
+    "available_from": ["2024-01-11", "2024-04-20"],
+    "available_from_estimated": [false, true],
+    "metrics": {
+      "revenue": {"unit": "inr_crore", "values": [60583.0, 61237.0]},
+      "net_profit": {"unit": "inr_crore", "values": [11097.0, 12502.0]}
+    },
+    "eps_basis": [null, null]
   },
-  "availability": {"2023-12-31": {"available_from": "2024-01-11"}},
-  "eps_basis": "as_reported",
-  "meta": {"has_more": false, "next_to": null}
+  "meta": {
+    "count": 2, "as_of": "2026-12-02", "from": "2015-01-01", "to": "2024-03-31",
+    "next_to": null, "oldest_period_held": "2023-12-31",
+    "note": "No earlier periods are available: 2023-12-31 is the oldest quarterly period for this company.",
+    "data_as_of": "2024-03-31", "refreshed_at": "2026-11-20T18:11:54Z"
+  }
 }

@@ -1,18 +1,25 @@
 {
-  "symbol": "INE467B01029",
-  "section": "quarterly",
-  "periods": ["Jun 2024", "2024-09-30"],
   "data": {
-    "Sales": {"Jun 2024": 62613.0, "2024-09-30": 64259.0},
-    "Net Profit": {"Jun 2024": 12105.0, "2024-09-30": 11909.0},
-    "EPS in Rs": {"Jun 2024": 33.28, "2024-09-30": null}
+    "symbol": "INE467B01029",
+    "section": "quarterly",
+    "statement": "income_statement",
+    "period_type": "quarter",
+    "periods": ["2024-06-30", "2024-09-30"],
+    "basis": ["consolidated", "standalone"],
+    "available_from": ["2024-07-11", "2024-10-10"],
+    "available_from_estimated": [false, false],
+    "metrics": {
+      "revenue": {"unit": "inr_crore", "values": [62613.0, 64259.0]},
+      "net_profit": {"unit": "inr_crore", "values": [12105.0, 11909.0]},
+      "operating_margin_pct": {"unit": "percent", "values": [26.5, 24.0]},
+      "eps": {"unit": "inr_per_share", "values": [33.28, null]}
+    },
+    "eps_basis": ["as_reported", null]
   },
-  "pct_changes": {"Sales": {"2024-09-30": 2.6}},
-  "row_order": ["Sales", "Net Profit", "EPS in Rs"],
-  "availability": {
-    "Jun 2024": {"available_from": "2024-07-11"},
-    "2024-09-30": {"available_from": "2024-10-10"}
-  },
-  "eps_basis": "as_reported",
-  "meta": {"has_more": true, "next_to": "2024-03-31"}
+  "meta": {
+    "count": 2, "as_of": "2026-12-02", "from": "2015-01-01", "to": "2026-12-02",
+    "next_to": "2024-03-31", "oldest_period_held": "2011-03-31",
+    "note": "Older periods exist. Call get_financials again with the same arguments and \"to\":\"2024-03-31\" for the next page.",
+    "data_as_of": "2024-09-30", "refreshed_at": "2026-11-20T18:11:54Z"
+  }
 }

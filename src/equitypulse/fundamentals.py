@@ -142,30 +142,61 @@ def _row(period_end: dt.date, statement: str, field: str, value: float,
                filing_date=filing, filing_date_estimated=estimated)
 
 
-def _availability(section: dict[str, Any]) -> dict[str, Any]:
-    raw = section.get("availability") or {}
-    if isinstance(raw, list):
-        return {str(a.get("period")): a.get("available_from") for a in raw if isinstance(a, dict)}
-    if isinstance(raw.get("available_from"), dict):
-        return dict(raw["available_from"])
-    return {k: (v.get("available_from") if isinstance(v, dict) else v) for k, v in raw.items()}
+def _financial_row(end: dt.date, statement: str, field: str, value: float,
+                   available: dt.date | None, tapetide_estimated: bool) -> Row:
+    """Tapetide marks some available_from values as its own estimate. Such a date is kept
+    only when it is no earlier than the SEBI-deadline rule, and stays marked estimated."""
+    row = _row(end, statement, field, value, available)
+    if tapetide_estimated and not row.filing_date_estimated:
+        rule = estimated_filing_date(end, statement)
+        row = row.model_copy(update={"filing_date": max(row.filing_date, rule),
+                                     "filing_date_estimated": True})
+    return row
 
 
 def parse_financials(payload: dict[str, Any], section: str) -> list[Row]:
-    """`data` {row: {period: value}} with `availability` per period."""
-    body = (payload.get("sections") or {}).get(section) or payload.get(section) or payload
-    data = body.get("data") or {}
-    if not isinstance(data, dict):
-        raise TapetideError(f"get_financials {section}: data is not a table")
-    available = _availability(body)
-    rows = []
-    for name, by_period in data.items():
-        for label, raw in (by_period or {}).items():
+    """The recorded layout (live check 2026-12-02): `data` holds `periods` with parallel
+    `available_from`, `available_from_estimated` and `basis` lists, and `metrics`
+    {name: {unit, values}}, one value per period. Percent units become fractions (`_pct`
+    dropped from the name). The basis is kept per period as `basis_consolidated` (1 or 0):
+    some companies switch between consolidated and standalone, which breaks growth rates."""
+    body = payload.get("data") or {}
+    if not isinstance(body, dict):
+        raise TapetideError(f"get_financials {section}: data is not an object")
+    labels = body.get("periods") or []
+    n = len(labels)
+    ends = [period_end_of(label) for label in labels]
+
+    def column(key: str, default: Any) -> list[Any]:
+        values = body.get(key)
+        if values is None:
+            return [default] * n
+        if not isinstance(values, list) or len(values) != n:
+            raise TapetideError(f"get_financials {section}: {key} does not match the periods")
+        return values
+
+    available = [_date(v) for v in column("available_from", None)]
+    estimated = [bool(v) for v in column("available_from_estimated", False)]
+    basis = column("basis", None)
+    rows: list[Row] = []
+
+    def add(i: int, field: str, value: float) -> None:
+        rows.append(_financial_row(ends[i], section, field, value, available[i], estimated[i]))
+
+    for name, metric in (body.get("metrics") or {}).items():
+        values = (metric or {}).get("values") or []
+        if len(values) != n:
+            raise TapetideError(f"get_financials {section}: {name} has {len(values)} values "
+                                f"for {n} periods")
+        percent = (metric or {}).get("unit") == "percent"
+        field = _field(re.sub(r"_pct$", "", name) if percent else name)
+        for i, raw in enumerate(values):
             value = _number(raw)
-            if value is None:
-                continue
-            end = period_end_of(label)
-            rows.append(_row(end, section, _field(name), value, _date(available.get(label))))
+            if value is not None:
+                add(i, field, value / 100 if percent else value)
+    for i, b in enumerate(basis):
+        if b in ("consolidated", "standalone"):
+            add(i, "basis_consolidated", 1.0 if b == "consolidated" else 0.0)
     return rows
 
 
@@ -264,8 +295,11 @@ def _fetch(session: Session, task: Task, **kw: Any) -> list[dict[str, Any]]:
                                            date_to=cursor, **kw)
         pages.append(page)
         meta = page.get("meta") or {}
-        nxt = meta.get("next_cursor") if kind == "lender" else meta.get("next_to")
-        if not meta.get("has_more") or not nxt or "not_found" in page:
+        if kind == "lender":
+            nxt = meta.get("next_cursor") if meta.get("has_more") else None
+        else:
+            nxt = meta.get("next_to")  # recorded pages carry no has_more: next_to alone
+        if not nxt or "not_found" in page:
             return pages
         cursor = nxt if kind == "lender" else _date(nxt)
     raise TapetideError(f"{TOOLS[kind]} {kind} for {isin} still has more after {MAX_PAGES} pages")

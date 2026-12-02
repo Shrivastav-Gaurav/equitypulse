@@ -37,8 +37,8 @@ def fx(name: str) -> dict[str, Any]:
 
 
 def empty(symbol: str) -> dict[str, Any]:
-    return {"symbol": symbol, "periods": [], "data": {}, "availability": {},
-            "meta": {"has_more": False, "next_to": None}}
+    return {"data": {"symbol": symbol, "periods": [], "available_from": [], "metrics": {}},
+            "meta": {"count": 0, "next_to": None}}
 
 
 class FakeTapetide:
@@ -55,8 +55,10 @@ class FakeTapetide:
         page += f"|cursor={args['cursor']}" if "cursor" in args else ""
         answer = self.answers.get((tool, args["symbol"], page))
         if answer is None:
-            return {"symbol": args["symbol"], "data": [] if tool != "get_financials" else {},
-                    "quarters": [], "meta": {"has_more": False}}
+            if tool == "get_financials":
+                return empty(args["symbol"])
+            return {"symbol": args["symbol"], "data": [], "quarters": [],
+                    "meta": {"has_more": False}}
         if isinstance(answer, Exception):
             raise answer
         return copy.deepcopy(answer)
@@ -96,38 +98,60 @@ def test_without_a_filing_date_a_quarter_waits_45_days_and_q4_or_a_year_60():
     assert estimated_filing_date(dt.date(2024, 3, 31), "balance_sheet") == dt.date(2024, 5, 30)
 
 
-def test_parse_takes_available_from_per_period_and_estimates_only_when_it_is_missing():
+def test_parse_takes_available_from_per_period_and_never_files_earlier_than_the_rule():
     rows = parse_financials(fx("financials_quarterly_p2"), "quarterly")
     by = {(r.period_end, r.field): r for r in rows}
-    dec = by[(dt.date(2023, 12, 31), "sales")]
+    dec = by[(dt.date(2023, 12, 31), "revenue")]
     assert (dec.filing_date, dec.filing_date_estimated, dec.value) == (
         dt.date(2024, 1, 11), False, 60583.0)
+    # Tapetide's own estimate for March (Apr 20) is earlier than Q4 + 60: the rule's date wins
     mar = by[(dt.date(2024, 3, 31), "net_profit")]
     assert (mar.filing_date, mar.filing_date_estimated) == (dt.date(2024, 5, 30), True)
 
 
-def test_period_labels_in_any_published_form_become_period_ends_and_nulls_are_skipped():
+def test_a_late_tapetide_estimate_is_kept_and_marked_estimated():
+    late = fx("financials_balance_sheet")
+    late["data"]["available_from"][0] = "2023-07-15"
+    rows = parse_financials(late, "balance_sheet")
+    fy23 = [r for r in rows if r.period_end == dt.date(2023, 3, 31)]
+    assert {(r.filing_date, r.filing_date_estimated) for r in fy23} == {
+        (dt.date(2023, 7, 15), True)}
+
+
+def test_nulls_are_skipped_percent_becomes_a_fraction_and_the_basis_is_kept():
     rows = parse_financials(fx("financials_quarterly_p1"), "quarterly")
-    assert {r.period_end for r in rows} == {dt.date(2024, 6, 30), dt.date(2024, 9, 30)}
-    assert ("eps_in_rs", dt.date(2024, 9, 30)) not in {(r.field, r.period_end) for r in rows}
+    by = {(r.field, r.period_end): r.value for r in rows}
+    assert ("eps", dt.date(2024, 9, 30)) not in by and by[("eps", dt.date(2024, 6, 30))] == 33.28
+    assert by[("operating_margin", dt.date(2024, 6, 30))] == pytest.approx(0.265)
+    assert not any(f.endswith("_pct") for f, _ in by)
+    assert by[("basis_consolidated", dt.date(2024, 6, 30))] == 1.0
+    assert by[("basis_consolidated", dt.date(2024, 9, 30))] == 0.0
     annual = parse_financials(fx("financials_balance_sheet"), "balance_sheet")
     assert {r.period_end for r in annual} == {dt.date(2023, 3, 31), dt.date(2024, 3, 31)}
 
 
 def test_a_filing_date_before_the_period_end_is_refused_not_used():
     bad = fx("financials_quarterly_p2")
-    bad["availability"]["2023-12-31"] = {"available_from": "2023-12-01"}
+    bad["data"]["available_from"][0] = "2023-12-01"
+    bad["data"]["available_from_estimated"][0] = False
     rows = parse_financials(bad, "quarterly")
     dec = [r for r in rows if r.period_end == dt.date(2023, 12, 31)]
     assert dec and all(r.filing_date_estimated for r in dec)  # lagged by the rule instead
 
 
-def test_an_unreadable_period_label_fails_loudly():
+def test_an_unreadable_period_or_a_ragged_table_fails_loudly():
     bad = fx("financials_quarterly_p2")
-    bad["periods"] = ["sometime"]
-    bad["data"] = {"Sales": {"sometime": 1.0}}
+    bad["data"]["periods"][0] = "sometime"
     with pytest.raises(TapetideError, match="period"):
         parse_financials(bad, "quarterly")
+    ragged = fx("financials_quarterly_p2")
+    ragged["data"]["metrics"]["revenue"]["values"].append(1.0)
+    with pytest.raises(TapetideError, match="revenue"):
+        parse_financials(ragged, "quarterly")
+
+
+def test_an_empty_statement_parses_to_nothing():
+    assert parse_financials(empty(TCS), "cash_flow") == []
 
 
 # ── loading ───────────────────────────────────────────────────────────────────
@@ -147,18 +171,22 @@ def test_load_follows_next_to_stores_every_page_and_writes_filing_dated_rows(see
         Snapshot.source == "TAPETIDE", Snapshot.endpoint == "get_financials"))
     assert pages == 6
     assert seeded.scalar(select(func.count()).select_from(Fundamental)) == result.rows_written
-    assert result.rows_written == 9 + 4  # quarterly (one null skipped) + balance sheet
+    assert result.rows_written == 9 + 6 + 6  # two quarterly pages (one null) + balance sheet
+
+
+def test_paging_follows_next_to_alone_as_recorded_responses_have_no_has_more():
+    assert "has_more" not in fx("financials_quarterly_p1")["meta"]
 
 
 def test_a_number_is_invisible_before_its_filing_date(seeded):
     run(seeded, [TCS], FakeTapetide(tcs_answers()))
-    assert fundamental_on(seeded, TCS, "quarterly", "sales", dt.date(2024, 1, 10)) is None
-    assert fundamental_on(seeded, TCS, "quarterly", "sales", dt.date(2024, 1, 11)) == (
+    assert fundamental_on(seeded, TCS, "quarterly", "revenue", dt.date(2024, 1, 10)) is None
+    assert fundamental_on(seeded, TCS, "quarterly", "revenue", dt.date(2024, 1, 11)) == (
         dt.date(2023, 12, 31), 60583.0)
     # March 2024 has no filing date: it appears only on quarter end + 60
-    assert fundamental_on(seeded, TCS, "quarterly", "sales", dt.date(2024, 5, 29)) == (
+    assert fundamental_on(seeded, TCS, "quarterly", "revenue", dt.date(2024, 5, 29)) == (
         dt.date(2023, 12, 31), 60583.0)
-    assert fundamental_on(seeded, TCS, "quarterly", "sales", dt.date(2024, 5, 30)) == (
+    assert fundamental_on(seeded, TCS, "quarterly", "revenue", dt.date(2024, 5, 30)) == (
         dt.date(2024, 3, 31), 61237.0)
 
 
@@ -175,32 +203,32 @@ def test_a_restatement_is_a_new_row_and_the_original_stays(seeded):
     run(seeded, [TCS], FakeTapetide(tcs_answers()))
     restated = tcs_answers()
     p2 = restated[("get_financials", TCS, "quarterly|to=2024-03-31")]
-    p2["data"]["Sales"]["2023-12-31"] = 60000.0
-    p2["availability"]["2023-12-31"] = {"available_from": "2024-07-11"}
+    p2["data"]["metrics"]["revenue"]["values"][0] = 60000.0
+    p2["data"]["available_from"][0] = "2024-07-11"
     load_fundamentals(seeded, [TCS], since=SINCE + dt.timedelta(days=1),
                       now=NOW + dt.timedelta(days=1), _mcp_caller=FakeTapetide(restated),
                       _budget=400)
     rows = seeded.scalars(select(Fundamental.value).where(
-        Fundamental.isin == TCS, Fundamental.field == "sales",
+        Fundamental.isin == TCS, Fundamental.field == "revenue",
         Fundamental.period_end == dt.date(2023, 12, 31)).order_by(Fundamental.filing_date))
     assert list(rows) == [60583.0, 60000.0]
     dec = dt.date(2023, 12, 31)
-    assert fundamental_on(seeded, TCS, "quarterly", "sales", dt.date(2024, 7, 10),
+    assert fundamental_on(seeded, TCS, "quarterly", "revenue", dt.date(2024, 7, 10),
                           period_end=dec)[1] == 60583.0
-    assert fundamental_on(seeded, TCS, "quarterly", "sales", dt.date(2024, 7, 11),
+    assert fundamental_on(seeded, TCS, "quarterly", "revenue", dt.date(2024, 7, 11),
                           period_end=dec)[1] == 60000.0
 
 
 def test_a_changed_value_under_the_same_filing_date_keeps_the_original_and_is_counted(seeded):
     run(seeded, [TCS], FakeTapetide(tcs_answers()))
     changed = tcs_answers()
-    changed[("get_financials", TCS, "quarterly|to=2024-03-31")]["data"]["Sales"][
-        "2023-12-31"] = 1.0
+    changed[("get_financials", TCS, "quarterly|to=2024-03-31")]["data"]["metrics"][
+        "revenue"]["values"][0] = 1.0
     result = load_fundamentals(seeded, [TCS], since=SINCE + dt.timedelta(days=1),
                                now=NOW + dt.timedelta(days=1),
                                _mcp_caller=FakeTapetide(changed), _budget=400)
     assert result.conflicts == 1
-    assert fundamental_on(seeded, TCS, "quarterly", "sales", dt.date(2024, 2, 1))[1] == 60583.0
+    assert fundamental_on(seeded, TCS, "quarterly", "revenue", dt.date(2024, 2, 1))[1] == 60583.0
 
 
 def test_the_run_stops_at_the_budget_and_resumes_without_paying_twice(seeded):

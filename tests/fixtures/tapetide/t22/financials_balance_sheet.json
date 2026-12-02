@@ -1,11 +1,22 @@
 {
-  "symbol": "INE467B01029",
-  "section": "balance_sheet",
-  "periods": ["FY2023", "Mar 2024"],
   "data": {
-    "Borrowings": {"FY2023": 7688.0, "Mar 2024": 8021.0},
-    "Trade Receivables": {"FY2023": 41166.0, "Mar 2024": 44434.0}
+    "symbol": "INE467B01029",
+    "section": "balance_sheet",
+    "statement": "balance_sheet",
+    "period_type": "annual",
+    "periods": ["2023-03-31", "2024-03-31"],
+    "basis": ["consolidated", "consolidated"],
+    "available_from": ["2023-05-30", "2024-04-12"],
+    "available_from_estimated": [true, false],
+    "metrics": {
+      "borrowings": {"unit": "inr_crore", "values": [7688.0, 8021.0]},
+      "trade_receivables": {"unit": "inr_crore", "values": [41166.0, 44434.0]}
+    }
   },
-  "availability": {"Mar 2024": "2024-04-12"},
-  "meta": {"has_more": false, "next_to": null}
+  "meta": {
+    "count": 2, "as_of": "2026-12-02", "from": "2015-01-01", "to": "2026-12-02",
+    "next_to": null, "oldest_period_held": "2012-03-31",
+    "note": "This window starts 2015-01-01; older periods are available from 2012-03-31.",
+    "data_as_of": "2024-03-31", "refreshed_at": "2026-11-22T01:54:11Z"
+  }
 }
