@@ -324,3 +324,10 @@ def test_empty_override_file_means_no_overrides(tmp_path: Path) -> None:
 def test_invalid_override_file_raises(tmp_path: Path, body: str, match: str) -> None:
     with pytest.raises(OverrideError, match=match):
         load_overrides(write_overrides(tmp_path, body))
+
+
+def test_the_committed_overrides_hold_the_older_weekend_sessions() -> None:
+    """Found by cross-checking niftyindices' index history against the calendar (2026-12-02);
+    each verified by a full NSE bhavcopy dated that day."""
+    trading = {o.date for o in load_overrides(OVERRIDES) if o.trading}
+    assert {D(2019, 10, 27), D(2020, 2, 1), D(2020, 11, 14), D(2023, 11, 12)} <= trading

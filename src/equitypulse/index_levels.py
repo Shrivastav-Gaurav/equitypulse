@@ -63,8 +63,12 @@ def load_index_levels(
             store_snapshot(session, source=INDEX_CLOSE_SOURCE, endpoint="ind_close_all",
                            entity="", as_of=day, payload=closes, fetched_at=now)
             for name, close in closes.items():
-                session.merge(IndexLevel(index_name=name, date=day, close=close,
-                                         tri_close=None, source=INDEX_CLOSE_SOURCE))
+                row = session.get(IndexLevel, (name, day))
+                if row is None:
+                    session.add(IndexLevel(index_name=name, date=day, close=close,
+                                           tri_close=None, source=INDEX_CLOSE_SOURCE))
+                else:  # the NSE file has no TRI: a stored one (benchmarks.py) is kept
+                    row.close, row.source = close, INDEX_CLOSE_SOURCE
             session.commit()
             result.loaded += 1
         ctx.rows_written = result.loaded * len(names)

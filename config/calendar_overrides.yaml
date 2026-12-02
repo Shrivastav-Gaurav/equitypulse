@@ -11,6 +11,18 @@
 # After editing, re-run the calendar refresh for the affected year.
 
 overrides:
+  - date: 2019-10-27
+    trading: true
+    note: Muhurat trading, Diwali Laxmi Pujan (Sunday); NSE lists the day as a holiday
+  - date: 2020-02-01
+    trading: true
+    note: Union Budget - special live trading session (Saturday)
+  - date: 2020-11-14
+    trading: true
+    note: Muhurat trading, Diwali Laxmi Pujan (Saturday); NSE lists the day as a holiday
+  - date: 2023-11-12
+    trading: true
+    note: Muhurat trading, Diwali Laxmi Pujan (Sunday); NSE lists the day as a holiday
   - date: 2024-01-20
     trading: true
     note: Special trading session (Saturday); not in NSE's holiday list

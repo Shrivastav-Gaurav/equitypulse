@@ -44,6 +44,17 @@ def test_load_upserts_each_date_and_is_idempotent(db_session):
     assert (vix.close, vix.tri_close, vix.source) == (16.39, None, "NSE_INDICES")
 
 
+def test_reloading_a_day_keeps_its_total_return_close(db_session):
+    """A row the benchmark load added (price + TRI from niftyindices) gains NSE's close and
+    source on reload, but its TRI stays: the NSE file has none to give."""
+    db_session.add(IndexLevel(index_name="NIFTY500", date=D, close=9103.4, tri_close=13300.0,
+                              source="NIFTYINDICES"))
+    db_session.commit()
+    load_index_levels(db_session, [D], fetch=lambda d: CSV, now=NOW, refresh=True)
+    row = db_session.get(IndexLevel, ("NIFTY500", D))
+    assert (row.close, row.tri_close, row.source) == (9103.4, 13300.0, "NSE_INDICES")
+
+
 def test_a_missing_file_on_a_trading_day_is_reported_and_degrades_the_run(db_session):
     def fetch(d):
         if d == D:
