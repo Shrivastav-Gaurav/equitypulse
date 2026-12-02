@@ -250,6 +250,66 @@ def load_archived_constituents(
     return out
 
 
+# ── benchmark history from niftyindices.com ──────────────────────────────────
+# The Historical Data page's own JSON endpoints (verified 2026-12-02; free, no login):
+#   POST https://www.niftyindices.com/Backpage/getTotalReturnIndexString  (TRI, gross)
+#   POST https://www.niftyindices.com/Backpage/getHistoricaldatatabletoString  (price OHLC)
+# body {"cinfo": "{'name':..,'startDate':'DD-Mon-YYYY','endDate':..,'indexName':..}"}. One
+# request returns the whole range (Nifty 500 TRI from 1995: 7,909 rows). An unknown name or a
+# range before the index's base date answers []. NSE's daily all-indices file has no TRI.
+
+NIFTYINDICES_SOURCE = "NIFTYINDICES"
+TRI_ENDPOINT = "getTotalReturnIndexString"
+PRICE_ENDPOINT = "getHistoricaldatatabletoString"
+BENCHMARKS = {"NIFTY500": "NIFTY 500", "NIFTY500VALUE50": "NIFTY500 Value 50"}  # ours: theirs
+_NIFTYINDICES_FIELDS = {TRI_ENDPOINT: ("Date", "TotalReturnsIndex"),
+                        PRICE_ENDPOINT: ("HistoricalDate", "CLOSE")}
+
+
+def fetch_niftyindices(endpoint: str, name: str, start: dt.date, end: dt.date) -> str:
+    """Raw response text of one Historical Data request."""
+    cinfo = (f"{{'name':'{name}','startDate':'{start:%d-%b-%Y}','endDate':'{end:%d-%b-%Y}',"
+             f"'indexName':'{name}'}}")
+    headers = {**BROWSER_HEADERS, "Content-Type": "application/json; charset=UTF-8",
+               "Origin": "https://www.niftyindices.com", "X-Requested-With": "XMLHttpRequest",
+               "Referer": "https://www.niftyindices.com/reports/historical-data"}
+    with httpx.Client(timeout=120) as http:
+        try:
+            r = http.post(f"https://www.niftyindices.com/Backpage/{endpoint}", headers=headers,
+                          json={"cinfo": cinfo})
+        except httpx.TransportError as exc:
+            raise NseFetchError(f"niftyindices {endpoint} {name}: "
+                                f"{exc.__class__.__name__}") from exc
+    if r.status_code != 200:
+        raise NseFetchError(f"niftyindices {endpoint} {name} returned HTTP {r.status_code}")
+    return r.text
+
+
+def parse_niftyindices(text: str, endpoint: str) -> dict[dt.date, float]:
+    """{date: close}. A page that is not the JSON list, or a row without a positive value,
+    raises NseFormatError: a partial series is never stored."""
+    import json
+
+    date_key, value_key = _NIFTYINDICES_FIELDS[endpoint]
+    try:
+        rows = json.loads(text)
+    except ValueError as exc:
+        raise NseFormatError(f"niftyindices {endpoint}: response is not JSON") from exc
+    if not isinstance(rows, list):
+        raise NseFormatError(f"niftyindices {endpoint}: response is not a list")
+    out: dict[dt.date, float] = {}
+    for row in rows:
+        try:
+            day = dt.datetime.strptime(str(row[date_key]).strip(), "%d %b %Y").date()
+            value = float(str(row[value_key]).replace(",", ""))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise NseFormatError(f"niftyindices {endpoint}: bad {value_key} row {row}") from exc
+        if value <= 0:
+            raise NseFormatError(f"niftyindices {endpoint}: {value_key} {value} on {day}")
+        out[day] = value
+    return out
+
+
 def load_archived_lists(
     session: "Session",
     *,

@@ -252,6 +252,35 @@ def coverage(
         raise typer.Exit(1)
 
 
+@app.command("benchmarks")
+def benchmarks(
+    from_date: dt.date = typer.Option(  # noqa: B008
+        dt.date(2018, 1, 1), "--from", formats=["%Y-%m-%d"], help="Start date (inclusive)"
+    ),
+    to_date: dt.date = typer.Option(  # noqa: B008
+        None, "--to", formats=["%Y-%m-%d"], help="End date (inclusive; default today)"
+    ),
+) -> None:
+    """Nifty 500 TRI and Nifty500 Value 50 TRI (and price) from niftyindices.com. No Tapetide."""
+    from equitypulse.benchmarks import load_benchmarks
+    from equitypulse.calendar import today_ist
+    from equitypulse.db.session import session_factory
+
+    end = to_date or today_ist()
+    with session_factory()() as session:
+        result = load_benchmarks(session, from_date, end)
+    for r in result.indices:
+        typer.echo(
+            f"{r.index_name}: TRI {r.first}..{r.last} ({r.tri_rows} days), TRI filled on "
+            f"{r.tri_filled} NSE rows, {r.added} rows added, {r.tri_conflicts} TRI conflicts, "
+            f"{r.close_mismatches} price-close mismatches vs NSE, {r.without_price} without price"
+        )
+    for name, err in result.failed.items():
+        typer.echo(f"  FAILED {name}: {err}", err=True)
+    if result.failed:
+        raise typer.Exit(1)
+
+
 @app.command("index-levels")
 def index_levels(
     from_date: dt.date = typer.Option(  # noqa: B008
