@@ -46,6 +46,9 @@ class LinkNote(_Strict):
     symbol: str
     reason: str = Field(pattern=r"^[A-Z_]{3,32}$")
     note: str
+    # Set only for a link the detector cannot find (a suspension longer than its 5-day gap):
+    # the link is then created by hand, starting on the new ISIN's first trading day.
+    effective_date: dt.date | None = None
 
     def audit_text(self) -> str:
         link = f"{self.old_isin}->{self.new_isin}"
@@ -68,12 +71,37 @@ class ManualData(_Strict):
 
 class ApplyResult(BaseModel):
     actions_added: int = 0
+    links_added: int = 0
     links_updated: int = 0
     audit_rows_added: int = 0
 
 
 def load_manual_data(path: Path = DEFAULT_PATH) -> ManualData:
     return ManualData.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+
+
+def _check_hand_link(session: Session, n: LinkNote) -> None:
+    """The same facts the detector demands, except the gap: both ISINs known, the old one's
+    last price before the new one's first, and the link starting on that first day."""
+    from sqlalchemy import func
+
+    from equitypulse.db.models import PriceDaily
+
+    spans = {}
+    for isin in (n.old_isin, n.new_isin):
+        if session.get(Security, isin) is None:
+            raise ValueError(f"manual ISIN link for unknown ISIN {isin} ({n.symbol})")
+        first, last = session.execute(select(func.min(PriceDaily.date), func.max(PriceDaily.date))
+                                      .where(PriceDaily.isin == isin)).one()
+        if first is None:
+            raise ValueError(f"manual ISIN link: {isin} ({n.symbol}) has no prices")
+        spans[isin] = (first, last)
+    if spans[n.old_isin][1] >= spans[n.new_isin][0]:
+        raise ValueError(f"manual ISIN link {n.old_isin}->{n.new_isin}: price rows overlap")
+    if n.effective_date != spans[n.new_isin][0]:
+        raise ValueError(f"manual ISIN link {n.old_isin}->{n.new_isin}: effective_date "
+                         f"{n.effective_date} is not the new ISIN's first day "
+                         f"{spans[n.new_isin][0]}")
 
 
 def apply_manual_data(session: Session, data: ManualData) -> ApplyResult:
@@ -93,6 +121,13 @@ def apply_manual_data(session: Session, data: ManualData) -> ApplyResult:
 
     for n in data.isin_links:
         link = session.get(IsinLink, (n.old_isin, n.new_isin))
+        if link is None and n.effective_date is not None:
+            _check_hand_link(session, n)
+            session.add(IsinLink(old_isin=n.old_isin, new_isin=n.new_isin,
+                                 effective_date=n.effective_date, reason=n.reason, source=SOURCE))
+            session.flush()
+            result.links_added += 1
+            continue
         if link is None:
             raise ValueError(f"no ISIN link {n.old_isin}->{n.new_isin} ({n.symbol}) to explain")
         if link.reason != n.reason:

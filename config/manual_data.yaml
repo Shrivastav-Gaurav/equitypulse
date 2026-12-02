@@ -43,6 +43,17 @@ isin_links:
     note: >-
       YES Bank reconstruction scheme, March 2020: new ISIN without a face-value change, so no
       price factor.
+  - old_isin: INE663A01017
+    new_isin: INE663A01025
+    symbol: SPLPETRO
+    reason: SUSPENSION
+    effective_date: 2022-05-24
+    note: >-
+      Supreme Petrochem: last traded under INE663A01017 on 2022-04-06 (close 921.30), resumed
+      under INE663A01025 on 2022-05-24 in the BE series (845.50). The 32-trading-day gap is
+      beyond the detector's 5 days. Tapetide's corporate actions (checked 2026-12-02) show no
+      split, bonus or capital change between Nov 2021 and Jul 2022, and its split-adjusted
+      price on 2022-04-27 (460.65 x 2 = 921.30) matches, so no price factor.
 
 # Corporate actions missing from NSE's corporate-actions data. Demergers carry no factor, so
 # the T24 rule masks factors whose windows span them.

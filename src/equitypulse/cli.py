@@ -205,8 +205,9 @@ def manual_data() -> None:
         result = apply_manual_data(session, load_manual_data())
         session.commit()
     typer.echo(
-        f"Manual data: {result.actions_added} actions added, {result.links_updated} links "
-        f"explained, {result.audit_rows_added} data_audit rows written"
+        f"Manual data: {result.actions_added} actions added, {result.links_added} links "
+        f"added, {result.links_updated} links explained, {result.audit_rows_added} data_audit "
+        f"rows written"
     )
 
 

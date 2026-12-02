@@ -19,6 +19,7 @@ from equitypulse.db.models import (
     Security,
     TradingCalendar,
 )
+from equitypulse.isin_links import chain_of
 from equitypulse.manual_data import ManualData, apply_manual_data, load_manual_data
 
 D0 = dt.date(2026, 1, 5)  # a Monday
@@ -122,6 +123,45 @@ def test_explaining_a_missing_link_fails_loudly(db_session: Session) -> None:
         "reason": "RECONSTRUCTION", "note": "x",
     }])
     with pytest.raises(ValueError, match="no ISIN link"):
+        apply_manual_data(db_session, data)
+
+
+def _suspended_pair(session: Session) -> list[dt.date]:
+    """Old ISIN trades days 0-4, new one from day 12: a gap the detector (<= 5) refuses."""
+    days = _cal(session)
+    _sec(session, "INE663A01017", "SPLPETRO")
+    _sec(session, "INE663A01025", "SPLPETRO")
+    _bars(session, "INE663A01017", days[:5])
+    _bars(session, "INE663A01025", days[12:])
+    return days
+
+
+SUSPENDED = {"old_isin": "INE663A01017", "new_isin": "INE663A01025", "symbol": "SPLPETRO",
+             "reason": "SUSPENSION", "note": "suspended, resumed under a new ISIN"}
+
+
+def test_a_link_with_an_effective_date_is_created_once_by_hand(db_session: Session) -> None:
+    days = _suspended_pair(db_session)
+    data = _data(isin_links=[{**SUSPENDED, "effective_date": days[12].isoformat()}])
+    assert apply_manual_data(db_session, data).links_added == 1
+    assert apply_manual_data(db_session, data).links_added == 0
+    link = db_session.get(IsinLink, ("INE663A01017", "INE663A01025"))
+    assert (link.effective_date, link.reason, link.source) == (days[12], "SUSPENSION", "manual")
+    assert chain_of(db_session, "INE663A01025") == ["INE663A01017", "INE663A01025"]
+
+
+def test_a_hand_link_whose_isins_trade_on_the_same_day_is_refused(db_session: Session) -> None:
+    days = _suspended_pair(db_session)
+    _bars(db_session, "INE663A01017", [days[12]])
+    data = _data(isin_links=[{**SUSPENDED, "effective_date": days[12].isoformat()}])
+    with pytest.raises(ValueError, match="overlap"):
+        apply_manual_data(db_session, data)
+
+
+def test_a_hand_link_must_start_on_the_new_isins_first_day(db_session: Session) -> None:
+    days = _suspended_pair(db_session)
+    data = _data(isin_links=[{**SUSPENDED, "effective_date": days[11].isoformat()}])
+    with pytest.raises(ValueError, match="first"):
         apply_manual_data(db_session, data)
 
 
