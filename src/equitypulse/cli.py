@@ -409,17 +409,18 @@ def index_history(
 
 
 def _fundamentals_universe(session: Any) -> tuple[set[str], frozenset[str]]:
-    """Every past and present Nifty 500 member (Tapetide spells and the merged history), and
-    the lenders among them. "Financial Services" also holds insurers, AMCs and exchanges, so
-    lender calls are over-counted; their empty answers cost one call each."""
+    """Every Nifty 500 member of the point-in-time history (the merged history, first to last
+    archived list), and the lenders among them. Tapetide's spells reach back to 2006; members
+    that left before the first list are no use to a 2019+ study and would cost ~7 calls each.
+    "Financial Services" also holds insurers, AMCs and exchanges, so lender calls are
+    over-counted; their empty answers cost one call each."""
     from sqlalchemy import select
 
     from equitypulse.db.models import Security
     from equitypulse.index_history import history_members
     from equitypulse.membership_merge import MERGED
 
-    isins = (history_members(session, "NIFTY500")
-             | history_members(session, "NIFTY500", source=MERGED))
+    isins = history_members(session, "NIFTY500", source=MERGED)
     lenders = frozenset(session.scalars(select(Security.isin).where(
         Security.isin.in_(isins), Security.sector == "Financial Services")))
     return isins, lenders
