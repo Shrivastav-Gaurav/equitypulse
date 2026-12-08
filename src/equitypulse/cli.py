@@ -553,6 +553,24 @@ def fundamentals(
         raise typer.Exit(2)
 
 
+@app.command("fundamentals-recompute")
+def fundamentals_recompute() -> None:
+    """Bring stored estimated filing dates under the current rules. No Tapetide calls."""
+    from equitypulse.audit import AuditContext
+    from equitypulse.calendar import today_ist
+    from equitypulse.db.session import session_factory
+    from equitypulse.fundamentals import SOURCE, recompute_filing_dates
+
+    with session_factory()() as session:
+        with AuditContext(session, job="fundamentals_recompute", source=SOURCE,
+                          as_of=today_ist()) as ctx:
+            result = recompute_filing_dates(session)
+            ctx.rows_in, ctx.rows_written = result.checked, result.moved
+        session.commit()
+    typer.echo(f"Filing dates: {result.checked} estimated values checked, {result.moved} moved, "
+               f"{result.dropped} duplicates dropped")
+
+
 @app.command("ic-smoke")
 def ic_smoke(
     from_date: dt.date = typer.Option(  # noqa: B008

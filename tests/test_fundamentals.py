@@ -18,11 +18,13 @@ from equitypulse.fundamentals import (
     estimated_filing_date,
     filing_deadline,
     fundamental_on,
+    load_cash_flow_rule,
     load_deadline_extensions,
     load_fundamentals,
     parse_financials,
     plan_calls,
     plan_tasks,
+    recompute_filing_dates,
 )
 from equitypulse.sources.tapetide import TapetideError
 from tests.conftest import load_json_fixture
@@ -414,3 +416,107 @@ def test_days_needed_respects_calls_already_used_in_the_window():
     assert days_needed(400, daily=400, monthly=5000, start=dt.date(2026, 12, 2), used=used) == 1
     assert days_needed(4000, daily=400, monthly=1200, start=dt.date(2026, 12, 2),
                        used=used) > 10
+
+
+# ── cash flow: with the results only since LODR 33(3)(g) ──────────────────────
+
+
+def test_cash_flow_before_lodr_33_3_g_waits_for_the_annual_report():
+    for end in (dt.date(2015, 3, 31), dt.date(2018, 12, 31), dt.date(2019, 3, 31),
+                dt.date(2019, 6, 30)):
+        assert filing_deadline(end, "cash_flow") == (
+            end + dt.timedelta(days=180), "annual_report_deadline")
+
+
+def test_cash_flow_filed_with_the_results_keeps_the_results_deadline():
+    assert filing_deadline(dt.date(2019, 9, 30), "cash_flow") == (
+        dt.date(2019, 11, 29), "deadline")
+    assert filing_deadline(dt.date(2020, 3, 31), "cash_flow") == (
+        dt.date(2020, 7, 31), "covid_deadline")
+    assert filing_deadline(dt.date(2021, 3, 31), "cash_flow") == (
+        dt.date(2021, 5, 30), "deadline")
+
+
+def test_the_annual_report_rule_touches_no_other_statement():
+    for statement in ("quarterly", "profit_loss", "balance_sheet"):
+        assert filing_deadline(dt.date(2019, 3, 31), statement) == (
+            dt.date(2019, 5, 30), "deadline")
+
+
+def test_the_cash_flow_cut_off_comes_from_config_with_its_citation():
+    rule = load_cash_flow_rule()
+    assert (rule.first_period_end, rule.annual_report_days) == (dt.date(2019, 9, 30), 180)
+    assert "SEBI/LAD-NRO/GN/2018/10" in rule.circular
+
+
+def test_a_reported_cash_flow_date_wins_and_an_estimated_one_does_not():
+    page = fx("financials_balance_sheet")
+    page["data"]["periods"] = ["2018-03-31", "2019-03-31"]
+    page["data"]["available_from"] = ["2018-08-01", "2019-05-20"]
+    page["data"]["available_from_estimated"] = [False, True]
+    rows = {(r.period_end, r.filing_date, r.filing_rule)
+            for r in parse_financials(page, "cash_flow") if r.field == "borrowings"}
+    assert rows == {(dt.date(2018, 3, 31), dt.date(2018, 8, 1), "reported"),
+                    (dt.date(2019, 3, 31), dt.date(2019, 9, 27), "annual_report_deadline")}
+
+
+# ── recompute of stored dates after a rule change ─────────────────────────────
+
+FY19, FY20 = dt.date(2019, 3, 31), dt.date(2020, 3, 31)
+
+
+def stored(session, end, statement, filing, rule, value=1.0, field="x"):
+    session.add(Fundamental(isin=TCS, period_end=end, statement=statement, field=field,
+                            filing_date=filing, filing_date_estimated=rule != "reported",
+                            filing_rule=rule, value=value, source="TAPETIDE"))
+    session.flush()
+
+
+def dates(session):
+    session.expire_all()
+    return sorted(tuple(r) for r in session.execute(select(
+        Fundamental.period_end, Fundamental.statement, Fundamental.filing_date,
+        Fundamental.filing_rule, Fundamental.value)))
+
+
+def test_recompute_moves_a_stale_estimate_in_place_and_is_idempotent(seeded):
+    stored(seeded, FY19, "cash_flow", dt.date(2019, 5, 30), "deadline", 7.0)
+    stored(seeded, FY20, "balance_sheet", dt.date(2020, 5, 30), "deadline", 8.0)
+    result = recompute_filing_dates(seeded)
+    assert (result.moved, result.dropped) == (2, 0)
+    expected = [(FY19, "cash_flow", dt.date(2019, 9, 27), "annual_report_deadline", 7.0),
+                (FY20, "balance_sheet", dt.date(2020, 7, 31), "covid_deadline", 8.0)]
+    assert dates(seeded) == expected
+    again = recompute_filing_dates(seeded)
+    assert (again.moved, again.dropped) == (0, 0) and dates(seeded) == expected
+
+
+def test_recompute_leaves_reported_and_current_rows_alone(seeded):
+    stored(seeded, FY19, "cash_flow", dt.date(2019, 5, 10), "reported")
+    stored(seeded, FY19, "balance_sheet", dt.date(2019, 5, 30), "deadline")
+    before = dates(seeded)
+    result = recompute_filing_dates(seeded)
+    assert (result.checked, result.moved, result.dropped) == (1, 0, 0)
+    assert dates(seeded) == before
+
+
+def test_recompute_drops_a_stale_row_whose_new_key_is_already_stored(seeded):
+    stored(seeded, FY19, "cash_flow", dt.date(2019, 5, 30), "deadline")
+    stored(seeded, FY19, "cash_flow", dt.date(2019, 9, 27), "annual_report_deadline")
+    result = recompute_filing_dates(seeded)
+    assert (result.moved, result.dropped) == (0, 1)
+    assert dates(seeded) == [
+        (FY19, "cash_flow", dt.date(2019, 9, 27), "annual_report_deadline", 1.0)]
+
+
+def test_a_load_recomputes_first_so_a_rule_change_never_leaves_two_rows(seeded):
+    run(seeded, [TCS], FakeTapetide(tcs_answers()))
+    row = seeded.scalars(select(Fundamental).where(
+        Fundamental.filing_rule == "deadline")).first()
+    assert row is not None
+    count = seeded.scalar(select(func.count()).select_from(Fundamental))
+    row.filing_date -= dt.timedelta(days=5)  # as an older rule would have stored it
+    seeded.commit()
+    result = run(seeded, [TCS], FakeTapetide(tcs_answers()))
+    assert (result.calls, result.rows_written) == (0, 0)
+    assert seeded.scalar(select(func.count()).select_from(Fundamental)) == count

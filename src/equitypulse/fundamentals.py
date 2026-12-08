@@ -2,9 +2,10 @@
 
 Every number lands in `fundamentals` with the date it became public (`available_from`), so a
 factor for date D can read only rows with `filing_date <= D`. Without a filing date the SEBI
-results deadline stands in (quarter end + 45 days, Q4 and annual + 60) and the row is marked
-estimated: later than reality at worst, never earlier. Raw responses stay in `snapshots` (via
-call_tool). A restatement filed later is a new row; the original stays.
+results deadline stands in (quarter end + 45 days, Q4 and annual + 60; cash flow from before it
+was filed with the results, + 180) and the row is marked estimated: later than reality at
+worst, never earlier. Raw responses stay in `snapshots` (via call_tool). A restatement filed
+later is a new row; the original stays.
 """
 
 from __future__ import annotations
@@ -19,8 +20,8 @@ from typing import Any
 
 import yaml
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.orm import Session, aliased
 
 from equitypulse.audit import AuditContext
 from equitypulse.calendar import today_ist
@@ -76,6 +77,7 @@ def estimated_filing_date(period_end: dt.date, statement: str) -> dt.date:
 
 DEADLINES_PATH = Path("config/filing_deadlines.yaml")
 REPORTED, DEADLINE, COVID_DEADLINE = "reported", "deadline", "covid_deadline"
+ANNUAL_REPORT_DEADLINE = "annual_report_deadline"
 
 
 class DeadlineExtension(BaseModel):
@@ -90,10 +92,28 @@ def load_deadline_extensions(path: Path = DEADLINES_PATH) -> tuple[DeadlineExten
     return tuple(DeadlineExtension.model_validate(e) for e in raw.get("extensions") or [])
 
 
+class CashFlowRule(BaseModel):
+    first_period_end: dt.date
+    annual_report_days: int
+    circular: str
+
+
+@functools.cache
+def load_cash_flow_rule(path: Path = DEADLINES_PATH) -> CashFlowRule:
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return CashFlowRule.model_validate(raw["cash_flow_with_results"])
+
+
 def filing_deadline(period_end: dt.date, statement: str) -> tuple[dt.date, str]:
     """(date, rule) for a period with no reported filing date. SEBI's COVID extensions
     (config/filing_deadlines.yaml) apply to the financial statements, which Regulation 33
-    governs; other filings keep the usual deadline."""
+    governs; other filings keep the usual deadline. A cash flow statement from before SEBI
+    required it with the results was public only in the annual report, so it waits for that."""
+    if statement == "cash_flow":
+        rule = load_cash_flow_rule()
+        if period_end < rule.first_period_end:
+            return (period_end + dt.timedelta(days=rule.annual_report_days),
+                    ANNUAL_REPORT_DEADLINE)
     usual = estimated_filing_date(period_end, statement)
     if statement in FINANCIAL_SECTIONS:
         for ext in load_deadline_extensions():
@@ -159,7 +179,7 @@ class Row(BaseModel):
     statement: str
     field: str
     filing_date: dt.date
-    filing_rule: str  # reported / deadline / covid_deadline
+    filing_rule: str  # reported / deadline / covid_deadline / annual_report_deadline
     value: float
 
     @property
@@ -373,6 +393,51 @@ def _write(session: Session, isin: str, rows: list[Row], now: dt.datetime | None
     return written, conflicts
 
 
+class RecomputeResult(BaseModel):
+    checked: int = 0  # stored values without a reported date
+    moved: int = 0
+    dropped: int = 0
+
+
+def recompute_filing_dates(session: Session) -> RecomputeResult:
+    """Bring every stored estimated date under the current rules, without a fetch.
+
+    filing_date is part of the key, so after a rule change a plain reload would add a second
+    row and leave the old, possibly too early, one visible. A stale row moves to its new date,
+    or goes if that key is already stored. Reported dates are never touched."""
+    result = RecomputeResult()
+    groups = session.execute(
+        select(Fundamental.period_end, Fundamental.statement, Fundamental.filing_date,
+               Fundamental.filing_rule, func.count())
+        .where(Fundamental.source == SOURCE, Fundamental.filing_rule != REPORTED)
+        .group_by(Fundamental.period_end, Fundamental.statement, Fundamental.filing_date,
+                  Fundamental.filing_rule)).all()
+    for period_end, statement, filing, rule, count in groups:
+        result.checked += count
+        new_filing, new_rule = filing_deadline(period_end, statement)
+        if (filing, rule) == (new_filing, new_rule):
+            continue
+        stale = (Fundamental.source == SOURCE, Fundamental.period_end == period_end,
+                 Fundamental.statement == statement, Fundamental.filing_date == filing,
+                 Fundamental.filing_rule == rule)
+        dropped = 0
+        if filing != new_filing:
+            other = aliased(Fundamental)
+            taken = select(other.isin).where(
+                other.isin == Fundamental.isin, other.period_end == period_end,
+                other.statement == statement, other.field == Fundamental.field,
+                other.filing_date == new_filing).exists()
+            dropped = session.execute(delete(Fundamental).where(*stale, taken).execution_options(
+                synchronize_session=False)).rowcount  # type: ignore[attr-defined]
+        session.execute(update(Fundamental).where(*stale).values(
+            filing_date=new_filing, filing_rule=new_rule, filing_date_estimated=True,
+        ).execution_options(synchronize_session=False))
+        result.dropped += dropped
+        result.moved += count - dropped
+    session.expire_all()
+    return result
+
+
 # ── the run ───────────────────────────────────────────────────────────────────
 
 
@@ -418,6 +483,8 @@ def load_fundamentals(
     known = set(session.scalars(select(Security.isin)))
     with AuditContext(session, job=JOB, source=SOURCE, as_of=today_ist(now), now=now) as ctx:
         ctx.note = RESTATEMENT_CAVEAT
+        recompute_filing_dates(session)
+        session.commit()
         for n, task in enumerate(tasks):
             key = f"{task.isin} {task.kind}"
             if task.isin not in known:

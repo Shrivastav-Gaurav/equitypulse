@@ -393,8 +393,9 @@ class Fundamental(Base):
     """One reported number per filing. A restatement is a new row; the original stays.
 
     A factor for date D reads the latest row with `filing_date <= D`. When the source gives no
-    filing date, `filing_date` is the SEBI results deadline (quarter end + 45 days, Q4 + 60)
-    and `filing_date_estimated` is true, so the lag is never shorter than reality allowed.
+    filing date, `filing_date` is the SEBI results deadline (quarter end + 45 days, Q4 + 60;
+    cash flow from before it came with the results, + 180) and `filing_date_estimated` is
+    true, so the lag is never shorter than reality allowed.
     """
 
     __tablename__ = "fundamentals"
@@ -405,8 +406,9 @@ class Fundamental(Base):
     field: Mapped[str] = mapped_column(String(64), primary_key=True)
     filing_date: Mapped[dt.date] = mapped_column(primary_key=True, index=True)
     filing_date_estimated: Mapped[bool] = mapped_column(default=False)
-    # Which rule set filing_date: reported / deadline / covid_deadline (fundamentals.py).
-    filing_rule: Mapped[str] = mapped_column(String(16), default="reported",
+    # Which rule set filing_date: reported / deadline / covid_deadline /
+    # annual_report_deadline (fundamentals.py).
+    filing_rule: Mapped[str] = mapped_column(String(32), default="reported",
                                              server_default="reported")
     value: Mapped[float]
     source: Mapped[str] = mapped_column(String(32))

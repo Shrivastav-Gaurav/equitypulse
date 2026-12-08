@@ -15,3 +15,22 @@ extensions:
     circular: >-
       SEBI/HO/CFD/CMD1/CIR/P/2020/140 dated 2020-07-29: Regulation 33 results "for the
       quarter/half year/financial year ended 30th June 2020" extended to September 15, 2020.
+
+# Cash flow statements came with the results only from the half-year ended 2019-09-30, the first
+# to begin on or after the amendment's start (2019-04-01). The March 2019 year is ambiguous
+# (results filed after that date, for a period before it), so it counts as not covered: late at
+# worst. Before that the statement was public only in the annual report, so a cash-flow period
+# with no reported date waits period end + annual_report_days (`annual_report_deadline`).
+# Balance sheets need no such rule. They came with the half-year and annual results throughout:
+# LODR 33(3)(f), and before LODR clause 41(I)(ea) of the Listing Agreement, with the 60-day
+# annual deadline in 41(I)(e)(ii), both from CIR/CFD/DIL/1/2010 dated 2010-04-05.
+# Verified 2026-12-08 against the texts (nsearchives.nseindia.com/content/equities/
+# SEBI_Circular_10052018.pdf, SEBI_Circular_29032019.pdf and eq_sebi_circ_05042010.pdf).
+cash_flow_with_results:
+  first_period_end: 2019-09-30
+  annual_report_days: 180
+  circular: >-
+    LODR (Amendment) Regulations 2018, No. SEBI/LAD-NRO/GN/2018/10 dated 2018-05-09, in force
+    2019-04-01: new Regulation 33(3)(g), "statement of cash flows for the half-year" by way of
+    a note to the results. CIR/CFD/CMD1/44/2019 dated 2019-03-29 (audit report formats): cash
+    flows "to be given on half yearly basis with effect from April 1, 2019".
