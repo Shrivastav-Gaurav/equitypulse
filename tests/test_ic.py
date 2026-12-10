@@ -4,6 +4,7 @@ import datetime as dt
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 from sqlalchemy import insert
 from sqlalchemy.orm import Session
@@ -253,3 +254,21 @@ def test_unknown_sector_stocks_are_kept_on_the_fallback_and_can_be_left_out(
     assert (full["n"] - full["n_fallback"]).equals(only["n"])  # (b) = (a) minus the unknowns
     assert set(only["n_fallback"]) == {0}
     assert known.known_sectors_only and not everyone.known_sectors_only
+
+
+def test_extra_factors_are_scored_from_each_dates_eligible_stocks(db_session: Session) -> None:
+    members = _seed(db_session)
+    seen: dict[dt.date, int] = {}
+
+    def extra(d, inputs, sectors, price_factors):
+        seen[d] = len(inputs)
+        assert "pct_momentum" in price_factors and sectors.index.equals(inputs.index)
+        return pd.DataFrame({"twin": price_factors["pct_momentum"]})
+
+    study = run_ic_study(db_session, _universe(members), dt.date(2019, 1, 1), WINDOW_END,
+                         holdout=WINDOW_END, horizons={"1m": 21}, extra=extra,
+                         factors=("pct_momentum", "twin"))
+    assert set(study.records["factor"]) == {"pct_momentum", "twin"}
+    ic = study.records.pivot_table(index="date", columns="factor", values="ic")
+    assert ic["twin"].tolist() == pytest.approx(ic["pct_momentum"].tolist())
+    assert seen and all(30 <= n <= N_STOCKS for n in seen.values())

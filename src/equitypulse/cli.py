@@ -611,6 +611,46 @@ def ic_smoke(
     typer.echo(f"Report: {path} (SURVIVORSHIP-BIASED)")
 
 
+def _membership_note(session: Any, uncertain: dict[dt.date, int]) -> Any:
+    """Agreement of the archived lists with Tapetide, for any point-in-time result (spec,
+    membership rule 5)."""
+    from sqlalchemy import func, select
+
+    from equitypulse.db.models import DataAudit, Security, Snapshot
+    from equitypulse.index_history import history_members
+    from equitypulse.membership_merge import (
+        DISAGREEMENT_JOB,
+        MERGED,
+        TapetideStatus,
+        agreement,
+        latest_lists,
+    )
+    from equitypulse.research.report import MembershipNote
+    from equitypulse.sources.indices import load_archived_lists
+
+    symbols = load_archived_lists(session)
+    lists, names = latest_lists(session, symbols)
+    rows = agreement(lists, TapetideStatus.from_session(session))
+    last_merge = session.scalar(select(func.max(DataAudit.started_at)).where(
+        DataAudit.job == DISAGREEMENT_JOB))
+    disagreements = session.scalar(select(func.count()).select_from(DataAudit).where(
+        DataAudit.job == DISAGREEMENT_JOB, DataAudit.started_at == last_merge)) or 0
+    not_found = sorted(session.scalars(select(Snapshot.entity).where(
+        Snapshot.source == "TAPETIDE", Snapshot.endpoint == "get_stock_index_memberships",
+        Snapshot.payload_json.like('%"not_found"%'))))
+    everyone = (history_members(session, "NIFTY500")
+                | history_members(session, "NIFTY500", source=MERGED))
+    no_sector = sum(1 for i in everyone
+                    if not ((sec := session.get(Security, i)) and sec.sector))
+    for i in everyone:
+        if i not in names and (sec := session.get(Security, i)):
+            names[i] = sec.symbol
+    return MembershipNote(agreement=rows, names=names, disagreements=disagreements,
+                          uncertain_excluded={d: n for d, n in uncertain.items() if n},
+                          not_found=not_found, sector_unknown=no_sector,
+                          members_total=len(everyone))
+
+
 @app.command("ic")
 def ic(
     from_date: dt.date = typer.Option(  # noqa: B008
@@ -634,20 +674,12 @@ def ic(
     from pathlib import Path
 
     from equitypulse.calendar import today_ist
-    from equitypulse.db.models import Security
     from equitypulse.db.session import session_factory
-    from equitypulse.index_history import history_members, members_on
-    from equitypulse.membership_merge import (
-        DISAGREEMENT_JOB,
-        MERGED,
-        TapetideStatus,
-        agreement,
-        latest_lists,
-    )
+    from equitypulse.index_history import members_on
+    from equitypulse.membership_merge import MERGED
     from equitypulse.regime import stored_regime_states
     from equitypulse.research.ic import Universe, holdout_start, run_ic_study
-    from equitypulse.research.report import MembershipNote, write_report
-    from equitypulse.sources.indices import load_archived_lists
+    from equitypulse.research.report import write_report
 
     today = today_ist()
     uncertain: dict[dt.date, int] = {}
@@ -663,31 +695,7 @@ def ic(
         study = run_ic_study(session, universe, from_date, to_date, holdout=holdout_start(today),
                              regimes=stored_regime_states(session, to_date),
                              known_sectors_only=known_sectors_only)
-        symbols = load_archived_lists(session)
-        lists, names = latest_lists(session, symbols)
-        rows = agreement(lists, TapetideStatus.from_session(session))
-        from sqlalchemy import func, select
-
-        from equitypulse.db.models import DataAudit, Snapshot
-
-        last_merge = session.scalar(select(func.max(DataAudit.started_at)).where(
-            DataAudit.job == DISAGREEMENT_JOB))
-        disagreements = session.scalar(select(func.count()).select_from(DataAudit).where(
-            DataAudit.job == DISAGREEMENT_JOB, DataAudit.started_at == last_merge)) or 0
-        not_found = sorted(session.scalars(select(Snapshot.entity).where(
-            Snapshot.source == "TAPETIDE", Snapshot.endpoint == "get_stock_index_memberships",
-            Snapshot.payload_json.like('%"not_found"%'))))
-        everyone = (history_members(session, "NIFTY500")
-                    | history_members(session, "NIFTY500", source=MERGED))
-        no_sector = sum(1 for i in everyone
-                        if not ((sec := session.get(Security, i)) and sec.sector))
-        for i in everyone:
-            if i not in names and (sec := session.get(Security, i)):
-                names[i] = sec.symbol
-    note = MembershipNote(agreement=rows, names=names, disagreements=disagreements,
-                          uncertain_excluded={d: n for d, n in uncertain.items() if n},
-                          not_found=not_found, sector_unknown=no_sector,
-                          members_total=len(everyone))
+        note = _membership_note(session, uncertain)
     path = Path(out)
     summaries = write_report(study, path, generated=today, membership=note)
     study.records.assign(universe=study.universe).to_csv(
@@ -698,6 +706,123 @@ def ic(
             f"t {s.t_stat:+.2f}  periods {s.periods:3}  {'PASS' if s.passes else 'fail'}"
         )
     typer.echo(f"Report: {path} (point-in-time)")
+
+
+@app.command("ic-fundamentals")
+def ic_fundamentals(
+    from_date: dt.date = typer.Option(  # noqa: B008
+        dt.date(2019, 1, 1), "--from", formats=["%Y-%m-%d"], help="Window start"
+    ),
+    to_date: dt.date = typer.Option(  # noqa: B008
+        None, "--to", formats=["%Y-%m-%d"],
+        help="Window end (default: the day before the locked holdout starts)"),
+    out: str = typer.Option("docs/research/pit_ic_fundamentals.md", "--out"),
+    ev_gross: bool = typer.Option(
+        False, "--ev-gross", help="Robustness variant: EV without netting cash for every stock "
+        "(Tapetide has cash almost only for today's members)"),
+) -> None:
+    """T25-T27: fundamentals factors and the two recorded composites, IC at 6m and 12m on the
+    point-in-time universe outside Financial Services; verdict against the stop rule in
+    docs/research/hypotheses.md. Reads stored data only: no Tapetide calls."""
+    from pathlib import Path
+
+    import pandas as pd
+    from sqlalchemy import select
+
+    from equitypulse.calendar import today_ist
+    from equitypulse.db.models import Fundamental, IndexCoverage, TradingCalendar
+    from equitypulse.db.session import session_factory
+    from equitypulse.factors.fundamental_panel import build_panel
+    from equitypulse.index_history import members_on
+    from equitypulse.isin_links import chain_of
+    from equitypulse.membership_merge import MERGED
+    from equitypulse.params import load_params
+    from equitypulse.regime import stored_regime_states
+    from equitypulse.research import fundamentals_ic as fic
+    from equitypulse.research.fundamentals_report import (
+        ReportInputs,
+        write_fundamentals_report,
+    )
+    from equitypulse.research.ic import Universe, holdout_start, run_ic_study
+
+    today = today_ist()
+    holdout = holdout_start(today)
+    end = to_date or holdout - dt.timedelta(days=1)
+    uncertain: dict[dt.date, int] = {}
+    with session_factory()() as session:
+        core, _, _ = _fundamentals_scope(session, "core")
+        cov = session.get(IndexCoverage, ("NIFTY500", MERGED))
+        current = members_on(session, "NIFTY500", cov.answerable_through, source=MERGED).members
+        days = sorted(session.scalars(select(TradingCalendar.date).where(
+            TradingCalendar.is_trading_day.is_(True), TradingCalendar.date <= end,
+            TradingCalendar.date >= dt.date(2018, 7, 1))))
+        month_ends = [d for d, nxt in zip(days, [*days[1:], None], strict=True)
+                      if nxt is None or nxt.month != d.month]
+        typer.echo(f"Building inputs for {len(core)} stocks on {len(month_ends)} month-ends")
+        panel = build_panel(session, core, month_ends, end, ev_gross=ev_gross)
+        hook = fic.FundamentalHook(panel, load_params().params.factors.weights["6m"],
+                                   frozenset(current))
+
+        def pit(d: dt.date) -> frozenset[str]:
+            got = members_on(session, "NIFTY500", d, source=MERGED)
+            uncertain[d] = len(got.uncertain)
+            return got.members & frozenset(core)
+
+        universe = Universe(name="NIFTY500 point-in-time (archived lists + Tapetide)",
+                            members=pit, survivorship_biased=False)
+        typer.echo("Running the IC study")
+        study = run_ic_study(session, universe, from_date, end, holdout=holdout,
+                             horizons=fic.HORIZONS, regimes=stored_regime_states(session, end),
+                             factors=fic.FACTORS, extra=hook)
+        coverage = pd.concat(hook.coverage)
+        flag_cols = [c for c in coverage.columns if c not in ("date", "current")]
+        by_year = fic.coverage_by_year(coverage, flag_cols)
+        thin = fic.thin_years(by_year)
+        judged = fic.judge(study)
+        lean = fic.without_years(study, thin) if thin else None
+        judged_lean = fic.judge(lean) if lean is not None else None
+        family_cache: dict[str, list[str]] = {}
+
+        def family(isin: str) -> list[str]:
+            if isin not in family_cache:
+                family_cache[isin] = chain_of(session, isin)
+            return family_cache[isin]
+
+        scores = pd.concat(hook.scores)
+        cash_king = fic.cash_king(session, scores, family)
+        current_family = {i for c in current for i in family(c)}
+        periods = pd.DataFrame(session.execute(select(
+            Fundamental.isin, Fundamental.statement, Fundamental.period_end,
+            Fundamental.filing_rule).where(Fundamental.isin.in_(sorted(
+                {i for c in core for i in family(c)})))).all(),
+            columns=["isin", "statement", "period_end", "rule"]).drop_duplicates()
+        periods["group"] = ["current" if i in current_family else "former"
+                            for i in periods["isin"]]
+        filing_rules = periods.groupby(["statement", "rule", "group"]).size().unstack(
+            "group").fillna(0)
+        note = _membership_note(session, uncertain)
+    path = Path(out)
+    write_fundamentals_report(ReportInputs(
+        study=study, judged=judged, judged_without_thin=judged_lean,
+        verdict=fic.verdict(judged),
+        verdict_without_thin=fic.verdict(judged_lean) if judged_lean else None, thin=thin,
+        coverage=by_year, filing_rules=filing_rules, cash_king=cash_king, membership=note,
+        generated=today,
+        variant=("EV = market cap + borrowings, cash not netted, for every stock. Tapetide's "
+                 "balance sheets carry cash almost only for today's members, so the recorded "
+                 "rule (no cash, no EV input) gives EV/EBITDA to survivors only.")
+        if ev_gross else None), path)
+    study.records.assign(universe=study.universe).to_csv(
+        path.with_name(path.stem + "_point-in-time.csv"), index=False)
+    by_year.to_csv(path.with_name(path.stem + "_coverage.csv"))
+    for (f, h), j in judged.items():
+        o, n = j.overlapping, j.non_overlapping
+        if o and n:
+            typer.echo(f"{f:30} {h:4} IC {o.mean_ic:+.3f} ({n.mean_ic:+.3f})  positive "
+                       f"{o.pct_positive:.0%} ({n.pct_positive:.0%})  NW t {o.t_stat:+.2f}  "
+                       f"{'PASS' if j.passes else 'fail'}")
+    typer.echo(fic.verdict(judged).decision)
+    typer.echo(f"Report: {path}")
 
 
 @app.command()

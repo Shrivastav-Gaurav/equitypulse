@@ -38,7 +38,7 @@ from equitypulse.factors.ranking import UNKNOWN_SECTOR, sector_percentiles, sect
 
 HORIZON_DAYS = {"1m": 21, "3m": 63, "6m": 126, "10d": 10}
 RESEARCH_ONLY = ("10d",)
-NON_OVERLAP_STEP = {"1m": 1, "3m": 3, "6m": 6, "10d": 1}  # in month-ends
+NON_OVERLAP_STEP = {"1m": 1, "3m": 3, "6m": 6, "12m": 12, "10d": 1}  # in month-ends
 FACTORS = ("pct_momentum", "pct_volume_delivery")
 VARIANTS = ("pct_momentum_volscaled",)  # report-only: never part of the gate
 VOL_DAYS = 126
@@ -47,6 +47,9 @@ BAR_POSITIVE = 0.60
 MIN_STOCKS = 30
 LOOKBACK = dt.timedelta(days=400)  # enough calendar days for 252 trading bars before `start`
 SURVIVORSHIP_LABEL = "SURVIVORSHIP-BIASED"
+
+
+ExtraFactors = Callable[[dt.date, pd.DataFrame, pd.Series, pd.DataFrame], pd.DataFrame]
 
 
 class HoldoutError(RuntimeError):
@@ -114,11 +117,15 @@ def run_ic_study(
     horizons: dict[str, int] = HORIZON_DAYS,
     regimes: Mapping[dt.date, str] | None = None,
     known_sectors_only: bool = False,
+    factors: Sequence[str] = (*FACTORS, *VARIANTS),
+    extra: ExtraFactors | None = None,
 ) -> ICStudy:
     """`regimes`: regime-gate state per date (see equitypulse.regime); a formation date with
     no state is labelled "unknown". Stocks without a sector are ranked against the whole
     eligible universe (sector_source "fallback", counted per record as `n_fallback`);
-    `known_sectors_only` leaves them out instead, as a robustness check."""
+    `known_sectors_only` leaves them out instead, as a robustness check. `extra(d, inputs,
+    sectors, price_factors)` adds factor columns for the eligible stocks of date d (T25/T26);
+    `factors` lists the columns scored."""
     guard_window(end, holdout)
     calendar = sorted(session.scalars(select(TradingCalendar.date).where(
         TradingCalendar.is_trading_day.is_(True), TradingCalendar.date <= end,
@@ -150,8 +157,11 @@ def run_ic_study(
         today[numeric] = today[numeric].astype(float)
         today[flags] = today[flags].astype(bool)
         day_sectors = sectors.reindex(today.index)
-        factors = cross_section(today, day_sectors)
-        factors["pct_momentum_volscaled"] = _vol_scaled_momentum(today, day_sectors)
+        scores = cross_section(today, day_sectors)
+        if "pct_momentum_volscaled" in factors:
+            scores["pct_momentum_volscaled"] = _vol_scaled_momentum(today, day_sectors)
+        if extra is not None:
+            scores = scores.join(extra(d, today, day_sectors, scores))
         regime = (regimes or {}).get(d, "unknown")
         for horizon, days in horizons.items():
             i = position[d] + days
@@ -159,8 +169,8 @@ def run_ic_study(
                 continue  # the forward window would pass the window end
             exit_day = calendar[i]
             fwd = pd.Series({isin: _forward_return(panel[isin], d, exit_day) for isin in rows})
-            for factor in (*FACTORS, *VARIANTS):
-                rec = _score(d, horizon, factor, factors[factor], fwd, sectors)
+            for factor in factors:
+                rec = _score(d, horizon, factor, scores[factor], fwd, sectors)
                 records.append(rec | {"regime": regime})
     return ICStudy(
         universe=universe.label, survivorship_biased=universe.survivorship_biased,
