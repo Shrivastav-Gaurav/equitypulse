@@ -58,3 +58,59 @@ The pull covers non-financial companies in the point-in-time universe, with `get
 sections quarterly, profit_loss, balance_sheet and cash_flow (`ep fundamentals --scope core`,
 707 stocks, about 2,824 calls, about 8 days on Starter). Shareholding, pledge and lender
 metrics wait until Quality and Valuation pass.
+
+## Operational definitions (recorded 2026-12-09, before any fundamentals IC)
+
+Written after the T22 core pull and before any fundamentals factor, composite or IC was
+computed. Where the sections above leave a choice open, this fixes it; nothing here changes
+them.
+
+**Universe and window.** The universe is the point-in-time Nifty 500 member on each month-end
+outside Financial Services, which is the scope of the pull. It uses the price IC's eligibility
+gates: EQ series, price ≥ ₹50, 20-day median traded value ≥ ₹10 Cr and 200 days of history.
+Formation dates run from 2019-01 to the locked holdout start. A horizon is scored only where
+its forward window ends inside the window. Horizons are 6m (126 trading days) and 12m (252).
+
+**Factors.** Each factor is the within-sector percentile of the mean of its inputs' within-sector
+percentiles. This is the price factors' construction. Only rows with `filing_date <= D` are read.
+
+| Factor | Inputs (direction: higher is better unless noted) | Needs |
+|---|---|---|
+| Reported growth | Latest quarter sales YoY and QoQ; EPS YoY and QoQ; 3-year sales CAGR from annual statements | 2 of 5 |
+| Quality | ROCE: EBIT ÷ (equity + borrowings), mean of the latest 3 to 5 years; D/E (lower is better); Piotroski F; cash conversion: 3-year operating cash flow ÷ 3-year net profit, only when that profit is positive | 2 of 4 |
+| Valuation | Trailing-12-month earnings yield; trailing-12-month EBITDA ÷ EV; each yield minus its own median over the previous 60 month-ends (at least 24) | 1 of 4 |
+| Mohanram G | 6 of the 8 signals. R&D and advertising are not in the data. Reported only, not in a composite | 4 of 6 |
+
+- EPS is net profit attributable to owners divided by a share count on one basis. Tapetide's EPS
+  mixes bases around splits and bonuses, so its share counts are re-based with the stored split
+  and bonus factors. Market cap is the adjusted close times that count. EV is market cap plus
+  borrowings minus cash. A stock with no cash figure gets no EV ÷ EBITDA input. It is not
+  treated as having no cash.
+- Valuation ranks cheapness, as the primary hypothesis ("undervalued") requires. The spec's
+  shape, which penalises only extreme expensiveness, is a scan-time choice and is not tested
+  here.
+
+**Composites** (weighted means of factor percentiles). A missing factor's weight is spread over
+the stock's remaining factors, and a composite needs at least 2 factors.
+
+- **Primary, value with growth:** Valuation 20.7, Reported growth 17.2 and Quality 34.5. These
+  are the spec's 6m weights renormalised; the same composite is used at 12m. The momentum
+  filter drops stocks below the 20th within-sector percentile of 6m return. An equal-weight
+  version is reported but not judged.
+- **Secondary, 6m momentum-led:** the spec's 6m weights, Momentum 27.6, Reported growth 17.2,
+  Quality 34.5 and Valuation 20.7. Volume/delivery is already 0 at 6m. The regime gate halves
+  risk at 6m and doesn't change rankings, so the IC is the same with or without it. It is
+  reported by regime.
+
+**The bar.** Mean IC > 0.02 and ≥ 60% of periods positive must hold on both views: the
+overlapping monthly series and the non-overlapping one (every 6th or 12th month-end). Newey-
+West t uses 5 lags at 6m and 11 at 12m. A pass with |t| < 2 is labelled not significant.
+
+**Thin years.** A year is thin when former members' coverage of usable fundamentals is below
+80% of current members' coverage. Usable means at least two of Reported growth, Quality and
+Valuation present. The verdict uses every year; the IC without thin years is shown beside it.
+
+**Cash King.** Its constituents apply from 2022-11-11. On each formation date from then on, the
+report gives:
+- how many of the top 20 non-financial stocks by the primary composite Cash King held;
+- the mean composite percentile of the Cash King constituents that are in the universe.
