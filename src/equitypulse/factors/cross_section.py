@@ -47,3 +47,18 @@ def cross_section(rows: pd.DataFrame, sectors: pd.Series) -> pd.DataFrame:
     out["plan_blocked"] = rows["plan_blocked"].astype(bool)
     out["momentum_blocked"] = rows["momentum_blocked"].astype(bool)
     return out
+
+
+FUNDAMENTAL_FACTORS = ("pct_reported_growth", "pct_quality", "pct_valuation")
+
+
+def fundamental_cross_section(inputs: pd.DataFrame, sectors: pd.Series) -> pd.DataFrame:
+    """T25 factors for one date: `inputs` has one row per stock (fundamental_panel.INPUTS)."""
+    from equitypulse.factors import frameworks, growth, quality, valuation
+
+    out = pd.DataFrame(index=inputs.index)
+    for name, module in (("pct_reported_growth", growth), ("pct_quality", quality),
+                         ("pct_valuation", valuation)):
+        out[name], _ = _factor(inputs, module.SCORE_INPUTS, sectors, module.MIN_INPUTS)
+    out["mohanram_g"] = frameworks.mohanram_g(inputs[frameworks.MOHANRAM_PARTS], sectors)
+    return out
