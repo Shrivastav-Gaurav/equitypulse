@@ -195,6 +195,54 @@ def corporate_actions(
     )
 
 
+@app.command("corporate-actions-reload")
+def corporate_actions_reload() -> None:
+    """Re-read the stored NSE corporate-actions snapshots (no network) and add actions missing
+    from corporate_actions, never a second copy on another ISIN of the same issuer."""
+    from equitypulse.audit import AuditContext
+    from equitypulse.calendar import today_ist
+    from equitypulse.corporate_actions_nse import load_from_snapshots
+    from equitypulse.db.session import session_factory
+    from equitypulse.sources.nse_actions import SOURCE_ACTIONS
+
+    with session_factory()() as session:
+        with AuditContext(session, job="corporate_actions", source=SOURCE_ACTIONS,
+                          as_of=today_ist()) as ctx:
+            result = load_from_snapshots(session)
+            ctx.rows_in = result.rows_in
+            ctx.rows_written = result.inserted
+        session.commit()
+    typer.echo(f"Corporate actions from stored snapshots: {result.rows_in} records, "
+               f"{result.inserted} added, {result.already_present} already stored on the issuer, "
+               f"{result.not_in_universe} outside our securities")
+
+
+@app.command("dividends")
+def dividends() -> None:
+    """Load cash dividends from the stored NSE corporate-actions snapshots (no network), for
+    total-return forward returns. Idempotent."""
+    from equitypulse.audit import AuditContext
+    from equitypulse.calendar import today_ist
+    from equitypulse.db.session import session_factory
+    from equitypulse.dividends import load_dividends
+    from equitypulse.sources.nse_actions import SOURCE_ACTIONS
+
+    with session_factory()() as session:
+        with AuditContext(session, job="dividends", source=SOURCE_ACTIONS,
+                          as_of=today_ist()) as ctx:
+            result = load_dividends(session)
+            ctx.rows_in = result.records
+            ctx.rows_written = result.inserted
+            ctx.anomaly_count = result.unparsed
+        session.commit()
+    typer.echo(
+        f"Dividends: {result.records} records with an amount, {result.inserted} stored, "
+        f"{result.already_present} already present, {result.corrected} amounts corrected, "
+        f"{result.not_in_universe} outside our "
+        f"securities, {result.unparsed} equity records naming a dividend without an amount "
+        "(not stored)")
+
+
 @app.command("manual-data")
 def manual_data() -> None:
     """Apply config/manual_data.yaml: explained gaps and links, hand-added demergers."""
@@ -722,8 +770,9 @@ def ic_fundamentals(
         "(Tapetide has cash almost only for today's members)"),
 ) -> None:
     """T25-T27: fundamentals factors and the two recorded composites, IC at 6m and 12m on the
-    point-in-time universe outside Financial Services; verdict against the stop rule in
-    docs/research/hypotheses.md. Reads stored data only: no Tapetide calls."""
+    point-in-time universe outside Financial Services, on total returns (run `ep dividends`
+    first); verdict against the stop rule in docs/research/hypotheses.md. Reads stored data
+    only: no Tapetide calls."""
     from pathlib import Path
 
     import pandas as pd
@@ -760,8 +809,17 @@ def ic_fundamentals(
                       if nxt is None or nxt.month != d.month]
         typer.echo(f"Building inputs for {len(core)} stocks on {len(month_ends)} month-ends")
         panel = build_panel(session, core, month_ends, end, ev_gross=ev_gross)
+        family_cache: dict[str, list[str]] = {}
+
+        def family(isin: str) -> list[str]:
+            if isin not in family_cache:
+                family_cache[isin] = chain_of(session, isin)
+            return family_cache[isin]
+
+        # A current member's older ISINs are current too (BRITANNIA's pre-2018 split ISIN).
+        current_family = {i for c in current for i in family(c)}
         hook = fic.FundamentalHook(panel, load_params().params.factors.weights["6m"],
-                                   frozenset(current))
+                                   frozenset(current_family))
 
         def pit(d: dt.date) -> frozenset[str]:
             got = members_on(session, "NIFTY500", d, source=MERGED)
@@ -773,24 +831,17 @@ def ic_fundamentals(
         typer.echo("Running the IC study")
         study = run_ic_study(session, universe, from_date, end, holdout=holdout,
                              horizons=fic.HORIZONS, regimes=stored_regime_states(session, end),
-                             factors=fic.FACTORS, extra=hook)
+                             factors=fic.STUDY_FACTORS, extra=hook, total_return=True)
         coverage = pd.concat(hook.coverage)
         flag_cols = [c for c in coverage.columns if c not in ("date", "current")]
         by_year = fic.coverage_by_year(coverage, flag_cols)
         thin = fic.thin_years(by_year)
         judged = fic.judge(study)
+        judged_inputs = fic.judge(study, fic.INPUT_FACTORS)
         lean = fic.without_years(study, thin) if thin else None
         judged_lean = fic.judge(lean) if lean is not None else None
-        family_cache: dict[str, list[str]] = {}
-
-        def family(isin: str) -> list[str]:
-            if isin not in family_cache:
-                family_cache[isin] = chain_of(session, isin)
-            return family_cache[isin]
-
         scores = pd.concat(hook.scores)
         cash_king = fic.cash_king(session, scores, family)
-        current_family = {i for c in current for i in family(c)}
         periods = pd.DataFrame(session.execute(select(
             Fundamental.isin, Fundamental.statement, Fundamental.period_end,
             Fundamental.filing_rule).where(Fundamental.isin.in_(sorted(
@@ -807,7 +858,7 @@ def ic_fundamentals(
         verdict=fic.verdict(judged),
         verdict_without_thin=fic.verdict(judged_lean) if judged_lean else None, thin=thin,
         coverage=by_year, filing_rules=filing_rules, cash_king=cash_king, membership=note,
-        generated=today,
+        generated=today, total_return=True, judged_inputs=judged_inputs,
         variant=("EV = market cap + borrowings, cash not netted, for every stock. Tapetide's "
                  "balance sheets carry cash almost only for today's members, so the recorded "
                  "rule (no cash, no EV input) gives EV/EBITDA to survivors only.")
@@ -821,6 +872,12 @@ def ic_fundamentals(
             typer.echo(f"{f:30} {h:4} IC {o.mean_ic:+.3f} ({n.mean_ic:+.3f})  positive "
                        f"{o.pct_positive:.0%} ({n.pct_positive:.0%})  NW t {o.t_stat:+.2f}  "
                        f"{'PASS' if j.passes else 'fail'}")
+    for f, h in [k for k in fic.JUDGED_PRIMARY if k[1] in fic.OVERLAPPING_ONLY]:
+        t = fic.start_month_sensitivity(study, f, h)
+        ok = ((t["mean_ic"] > fic.BAR_MEAN_IC) & (t["pct_positive"] >= fic.BAR_POSITIVE)).sum()
+        typer.echo(f"{f:30} {h:4} non-overlapping from each start month: mean IC "
+                   f"{t['mean_ic'].min():+.3f}..{t['mean_ic'].max():+.3f}, bar met from "
+                   f"{ok} of {len(t)}")
     typer.echo(fic.verdict(judged).decision)
     typer.echo(f"Report: {path}")
 

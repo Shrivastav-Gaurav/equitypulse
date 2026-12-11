@@ -51,6 +51,14 @@ TOP_PICKS = 20
 FACTOR_INPUTS = {"Reported growth": (growth.SCORE_INPUTS, growth.MIN_INPUTS),
                  "Quality": (quality.SCORE_INPUTS, quality.MIN_INPUTS),
                  "Valuation": (valuation.SCORE_INPUTS, valuation.MIN_INPUTS)}
+# Each input's own within-sector percentile, scored for its IC (reported, not judged).
+INPUT_OF = {f"input_{k}": (name, k) for name, (cols, _) in FACTOR_INPUTS.items() for k in cols}
+INPUT_FACTORS = tuple(INPUT_OF)
+NAMES |= {f: f"{name}: {k}" for f, (name, k) in INPUT_OF.items()}
+STUDY_FACTORS = (*FACTORS, *INPUT_FACTORS)
+# Audit corrections (2026-12-11): 12m is judged on the overlapping monthly view alone; the
+# every-12th-month view is a sensitivity, shown for each start month. 6m needs both views.
+OVERLAPPING_ONLY = frozenset({"12m"})
 
 
 class FundamentalHook:
@@ -74,6 +82,8 @@ class FundamentalHook:
         inp = frame.reindex(columns=INPUTS).astype(float)
         fac = fundamental_cross_section(inp, sectors)
         fac["pct_mohanram"] = sector_percentiles(fac["mohanram_g"], sectors)
+        for column, (_, k) in INPUT_OF.items():
+            fac[column] = sector_percentiles(inp[k], sectors)
         keep = momentum_filter(inputs["ret_6m"].astype(float), sectors)
         raw = pd.DataFrame({
             PRIMARY: composite(fac, self.value_growth).where(keep),
@@ -133,6 +143,8 @@ class Judged(BaseModel):
 
     @property
     def passes(self) -> bool:
+        if self.horizon in OVERLAPPING_ONLY:
+            return bool(self.overlapping and self.overlapping.passes)
         return bool(self.non_overlapping and self.overlapping and self.non_overlapping.passes
                     and self.overlapping.passes)
 
@@ -148,6 +160,25 @@ def judge(study: ICStudy, factors: Iterable[str] = FACTORS) -> dict[tuple[str, s
     return {(f, h): Judged(factor=f, horizon=h, non_overlapping=non.get((f, h)),
                            overlapping=over.get((f, h)))
             for f in factors for h in HORIZONS}
+
+
+def start_month_sensitivity(study: ICStudy, factor: str, horizon: str = "12m",
+                            step: int = 12) -> pd.DataFrame:
+    """The non-overlapping view from each of the `step` possible start months: periods, mean
+    IC and share positive. One start month is an accident of the calendar; all of them show
+    how much the non-overlapping view depends on it."""
+    rows = study.records[(study.records["factor"] == factor)
+                         & (study.records["horizon"] == horizon)].dropna(subset=["ic"])
+    rows = rows.sort_values("date")
+    out = []
+    for offset in range(step):
+        part = rows.iloc[offset::step]
+        if part.empty:
+            continue
+        out.append({"offset": offset, "first": part["date"].iloc[0], "periods": len(part),
+                    "mean_ic": float(part["ic"].mean()),
+                    "pct_positive": float((part["ic"] > 0).mean())})
+    return pd.DataFrame(out)
 
 
 def without_years(study: ICStudy, years: Iterable[int]) -> ICStudy:

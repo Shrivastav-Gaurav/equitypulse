@@ -13,9 +13,11 @@ from equitypulse.fundamentals import RESTATEMENT_CAVEAT
 from equitypulse.research.fundamentals_ic import (
     FACTORS,
     HORIZONS,
+    INPUT_FACTORS,
     JUDGED_PRIMARY,
     JUDGED_SECONDARY,
     NAMES,
+    OVERLAPPING_ONLY,
     PRIMARY,
     SECONDARY,
     THIN_RATIO,
@@ -24,6 +26,7 @@ from equitypulse.research.fundamentals_ic import (
     Verdict,
     by_year_monthly,
     regime_split,
+    start_month_sensitivity,
 )
 from equitypulse.research.ic import BAR_MEAN_IC, BAR_POSITIVE, ICStudy
 from equitypulse.research.report import MembershipNote, _membership_section
@@ -44,6 +47,8 @@ class ReportInputs(BaseModel):
     membership: MembershipNote
     generated: dt.date
     variant: str | None = None  # a robustness run: what differs from the recorded definitions
+    total_return: bool = False  # forward returns with dividends reinvested
+    judged_inputs: dict[tuple[str, str], Judged] | None = None
 
 
 def _pct(x: float) -> str:
@@ -58,7 +63,7 @@ def _judged_table(judged: dict[tuple[str, str], Judged], keys: list[tuple[str, s
                   ) -> list[str]:
     lines = ["| Factor | Horizon | Non-overlapping: periods, mean IC, % positive, t | "
              "Overlapping monthly: periods, mean IC, % positive, Newey-West t | "
-             "Top-bottom decile spread (monthly) | Bar on both views |",
+             "Top-bottom decile spread (monthly) | Bar |",
              "| --- | --- | --- | --- | --- | --- |"]
     for key in keys:
         j = judged.get(key)
@@ -110,7 +115,13 @@ def write_fundamentals_report(r: ReportInputs, path: Path) -> None:
         f"Generated {r.generated}. Universe: {s.universe}, outside Financial Services. Formation "
         f"dates {s.start} to {s.end} (month-ends); locked holdout from {s.holdout}. Horizons "
         f"6m (126 trading days) and 12m (252). Definitions and the bar were recorded in "
-        f"`docs/research/hypotheses.md` on 2026-12-09, before this was run.",
+        f"`docs/research/hypotheses.md` on 2026-12-09, before this was run"
+        + (", with the audit corrections recorded there on 2026-12-11 before the re-run."
+           if r.total_return else "."),
+        "",
+        "Forward returns: " + ("total return, cash dividends (NSE corporate actions) reinvested "
+                               "on the ex-date." if r.total_return else "price only (no "
+                               "dividends)."),
         "",
         f"> {RESTATEMENT_CAVEAT}",
         "",
@@ -118,8 +129,11 @@ def write_fundamentals_report(r: ReportInputs, path: Path) -> None:
           if r.variant else []),
         "## Verdict against the stop rule",
         "",
-        f"Bar: mean IC > {BAR_MEAN_IC} and ≥ {BAR_POSITIVE:.0%} of periods positive, on both the "
-        "non-overlapping and the overlapping monthly view.",
+        f"Bar: mean IC > {BAR_MEAN_IC} and ≥ {BAR_POSITIVE:.0%} of periods positive. "
+        + ("6m must pass on both the non-overlapping and the overlapping monthly view; 12m is "
+           "judged on the overlapping monthly view (Newey-West, 11 lags), its non-overlapping "
+           "view is a sensitivity (see below)." if r.total_return else
+           "On both the non-overlapping and the overlapping monthly view."),
         "",
         *_judged_table(r.judged, JUDGED_PRIMARY + JUDGED_SECONDARY),
         "",
@@ -144,6 +158,30 @@ def write_fundamentals_report(r: ReportInputs, path: Path) -> None:
     if r.thin and r.judged_without_thin:
         lines += ["### Without the thin years", "",
                   *_judged_table(r.judged_without_thin, _all_keys()), ""]
+    if r.judged_inputs:
+        lines += ["## Each input on its own", "",
+                  "Each input's within-sector percentile (direction as used in its factor), "
+                  "scored like a factor. Reported, not judged.", "",
+                  *_judged_table(r.judged_inputs, [(f, h) for f in INPUT_FACTORS
+                                                   for h in HORIZONS]), ""]
+    if r.total_return:
+        lines += ["## 12m: the non-overlapping view from every start month", "",
+                  "A sensitivity, not the judged view. Each row takes every 12th month-end from "
+                  "a different first month.", ""]
+        for f, h in [k for k in JUDGED_PRIMARY if k[1] in OVERLAPPING_ONLY]:
+            t = start_month_sensitivity(s, f, h)
+            if t.empty:
+                continue
+            lines += [f"**{NAMES[f]}, {h}**", "",
+                      "| First formation date | Periods | Mean IC | % positive | Bar |",
+                      "| --- | --- | --- | --- | --- |"]
+            for _, row in t.iterrows():
+                ok = row["mean_ic"] > BAR_MEAN_IC and row["pct_positive"] >= BAR_POSITIVE
+                lines.append(f"| {row['first']} | {row['periods']:.0f} | {row['mean_ic']:+.3f} "
+                             f"| {_pct(row['pct_positive'])} | {'pass' if ok else 'fail'} |")
+            passed = int(((t["mean_ic"] > BAR_MEAN_IC)
+                          & (t["pct_positive"] >= BAR_POSITIVE)).sum())
+            lines += ["", f"Passes from {passed} of {len(t)} start months.", ""]
     lines += ["## By year (overlapping monthly view)", ""]
     for f, h in JUDGED_PRIMARY + JUDGED_SECONDARY:
         t = by_year_monthly(s, f, h)
@@ -222,5 +260,21 @@ def write_fundamentals_report(r: ReportInputs, path: Path) -> None:
         "Valuation pass).",
         "",
     ]
+    if r.total_return:
+        lines += [
+            "Audit corrections applied in this run (recorded in `docs/research/hypotheses.md` "
+            "on 2026-12-11, before it):", "",
+            "- Forward returns are total returns: NSE cash dividends reinvested on the ex-date. "
+            "A dozen NSE dividend records name no amount (e.g. VEDL's March 2022 interim) and "
+            "are left out, never guessed.",
+            "- A filing is usable from the trading day after its filing date (filing_date < D).",
+            "- The share count on D is built only from quarters filed before D and splits and "
+            "bonuses with ex-date on or before D; nothing later is read.",
+            "- Corporate actions re-read from the stored NSE records: JBCHEPHARM's 2:1 split of "
+            "2023-09-18 was missing and showed as a -50% day; it is now stored. The other named "
+            "ISIN changes were already linked with their splits and bonuses.",
+            "- Today's members' older ISINs count as current in the coverage split.",
+            "",
+        ]
     lines += _membership_section(r.membership, s, "")
     path.write_text("\n".join(lines), encoding="utf-8")
