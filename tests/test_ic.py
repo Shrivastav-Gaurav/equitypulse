@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import insert
 from sqlalchemy.orm import Session
 
-from equitypulse.db.models import PriceDaily, Security, TradingCalendar
+from equitypulse.db.models import Dividend, PriceDaily, Security, TradingCalendar
 from equitypulse.research.ic import (
     HoldoutError,
     Universe,
@@ -272,3 +272,22 @@ def test_extra_factors_are_scored_from_each_dates_eligible_stocks(db_session: Se
     ic = study.records.pivot_table(index="date", columns="factor", values="ic")
     assert ic["twin"].tolist() == pytest.approx(ic["pct_momentum"].tolist())
     assert seen and all(30 <= n <= N_STOCKS for n in seen.values())
+
+
+def test_total_return_forward_returns_include_dividends_by_ex_date(db_session: Session) -> None:
+    members = _seed(db_session)
+    ex = dt.date(2020, 6, 15)
+    for isin in members:
+        db_session.add(Dividend(isin=isin, ex_date=ex, amount=20.0, subject="Dividend - Rs 20",
+                                source="T"))
+    db_session.flush()
+    kw = {"holdout": WINDOW_END, "horizons": {"1m": 21}, "factors": ("pct_momentum",)}
+    price = run_ic_study(db_session, _universe(members), dt.date(2019, 1, 1), WINDOW_END, **kw)
+    total = run_ic_study(db_session, _universe(members), dt.date(2019, 1, 1), WINDOW_END,
+                         total_return=True, **kw)
+    p = price.records.set_index("date")["ew_ret"]
+    t = total.records.set_index("date")["ew_ret"]
+    hit = dt.date(2020, 5, 29)  # its 21-day window holds the ex-date
+    assert t[hit] - p[hit] == pytest.approx(0.1, abs=0.04)  # ~Rs 20 on a ~Rs 200 price
+    others = [d for d in p.index if d != hit]
+    assert t[others].tolist() == pytest.approx(p[others].tolist())

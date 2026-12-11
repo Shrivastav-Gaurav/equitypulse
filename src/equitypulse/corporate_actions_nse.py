@@ -21,6 +21,7 @@ from equitypulse.snapshots import store_snapshot
 from equitypulse.sources.nse_actions import (
     SOURCE_ACTIONS,
     ParsedAction,
+    ParsedDividend,
     fetch_corporate_actions,
     parse_corporate_actions,
 )
@@ -85,6 +86,51 @@ def load_nse_corporate_actions(
     return result
 
 
+def load_from_snapshots(session: Session) -> LoadNseActionsResult:
+    """Re-read every stored NSE corporate-actions snapshot and add the actions missing from
+    `corporate_actions`. No network. An action already stored on any ISIN of the same issuer
+    (one with the same ex-date and type) is not added again: share counts and prices would
+    apply it twice. Found by the audit of 2026-12-11 (JBCHEPHARM's 2023 split was in NSE's
+    record but not stored). Idempotent. No commit."""
+    import json
+
+    from equitypulse.db.models import Snapshot
+
+    result = LoadNseActionsResult()
+    rows: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    for (payload,) in session.execute(
+        select(Snapshot.payload_json).where(Snapshot.source == "NSE",
+                                            Snapshot.endpoint == "corporates-corporateActions")
+        .order_by(Snapshot.fetched_at)
+    ):
+        for row in json.loads(payload):
+            rows[(str(row.get("symbol")), str(row.get("series")), str(row.get("exDate")),
+                  str(row.get("subject")))] = row
+    actions, result.skipped_kinds = parse_corporate_actions(list(rows.values()))
+    result.rows_in = len(rows)
+    resolver = _Resolver(session)
+    stored = {(issuer_code(isin), ex, kind) for isin, ex, kind in session.execute(
+        select(CorporateAction.isin, CorporateAction.ex_date, CorporateAction.action_type))}
+    for action in actions:
+        isin = resolver.resolve(action)
+        if isin is None:
+            result.not_in_universe += 1
+            continue
+        key = (issuer_code(isin), action.ex_date, action.action_type)
+        if key in stored:
+            result.already_present += 1
+            continue
+        if action.action_type == "OTHER":
+            result.unparsed += 1
+        session.add(CorporateAction(
+            isin=isin, ex_date=action.ex_date, action_type=action.action_type,
+            details=action.subject, adj_factor=action.adj_factor, source=SOURCE_ACTIONS))
+        stored.add(key)
+        result.inserted += 1
+    session.flush()
+    return result
+
+
 class _Resolver:
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -93,7 +139,7 @@ class _Resolver:
             for symbol in symbols:
                 self._candidates.setdefault((symbol, issuer_code(isin)), []).append(isin)
 
-    def resolve(self, action: ParsedAction) -> str | None:
+    def resolve(self, action: ParsedAction | ParsedDividend) -> str | None:
         isins = self._candidates.get((action.symbol, issuer_code(action.isin)), [])
         if not isins:
             return None

@@ -5,7 +5,7 @@ import datetime as dt
 import json
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from equitypulse.corporate_actions_nse import _year_chunks, load_nse_corporate_actions
@@ -145,3 +145,43 @@ def test_one_request_per_calendar_year(db_session: Session) -> None:
 
     load_nse_corporate_actions(db_session, dt.date(2024, 11, 11), dt.date(2026, 1, 31), fetch=fetch)
     assert len(calls) == 3
+
+
+# ── reload from stored snapshots (audit, 2026-12-11) ─────────────────────────
+
+JB_OLD, JB_NEW = "INE572A01028", "INE572A01036"
+JB_SPLIT = {"symbol": "JBCHEPHARM", "isin": JB_OLD, "series": "EQ", "exDate": "18-Sep-2023",
+            "subject": "Face Value Split (Sub-Division) - From Rs 2/- Per Share To Re 1/- Per Share"}
+
+
+def test_a_reload_from_snapshots_adds_only_actions_missing_from_the_issuer_chain(
+        db_session: Session) -> None:
+    from equitypulse.corporate_actions_nse import load_from_snapshots
+    from equitypulse.snapshots import store_snapshot
+
+    _sec(db_session, JB_OLD, "JBCHEPHARM")
+    _sec(db_session, JB_NEW, "JBCHEPHARM")
+    _seed(db_session)
+    db_session.flush()
+    _bar(db_session, JB_OLD, dt.date(2023, 9, 15))
+    _bar(db_session, JB_NEW, dt.date(2023, 9, 18))
+    # KOTAK's split is already stored, on its old ISIN: the reload must not add a second copy
+    # on the new one (share counts would apply it twice).
+    db_session.add(CorporateAction(isin=KOTAK_OLD, ex_date=dt.date(2026, 1, 14),
+                                   action_type="SPLIT", adj_factor=0.2, source="T"))
+    db_session.flush()
+    store_snapshot(db_session, source="NSE", endpoint="corporates-corporateActions",
+                   entity="2023", as_of=D, payload=[JB_SPLIT, *ROWS])
+    before = db_session.scalar(select(func.count()).select_from(CorporateAction))
+    result = load_from_snapshots(db_session)
+    jb = db_session.scalars(select(CorporateAction).where(
+        CorporateAction.isin.in_((JB_OLD, JB_NEW)))).all()
+    assert [(a.isin, a.ex_date, a.adj_factor) for a in jb] == [
+        (JB_NEW, dt.date(2023, 9, 18), pytest.approx(0.5))]
+    kotak = db_session.scalars(select(CorporateAction).where(
+        CorporateAction.isin.in_((KOTAK_OLD, KOTAK_NEW)),
+        CorporateAction.action_type == "SPLIT")).all()
+    assert len(kotak) == 1
+    after = db_session.scalar(select(func.count()).select_from(CorporateAction))
+    assert result.inserted == after - before >= 1
+    assert load_from_snapshots(db_session).inserted == 0  # idempotent

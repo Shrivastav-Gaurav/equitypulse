@@ -65,6 +65,29 @@ class ParsedAction(BaseModel):
     subject: str
 
 
+# Cash dividends (for total returns). Every "Dividend - Rs 5 Per Share" in a subject, in the
+# spellings seen 2018-2026 ("Div", "Divdend", "Re", "R E", "Rs -", "Rs 2/-", "Rs 0 .70",
+# "Per Eq Sh", "Pr Sh", no "per share" at all): the first number after the word dividend and
+# an optional rupee sign. A percentage or a record without a number is never guessed.
+_DIVIDEND = re.compile(
+    r"\b(?:dividend|divdend|div)\b\s*[-:]?\s*(?:R\s?[se]\.?\s*[-:]?\s*)*"
+    r"(\d+(?:\s?\.\d+)?)(?!\s*%)(?![\d.])",
+    re.IGNORECASE,
+)
+_MENTIONS_DIVIDEND = re.compile(r"\bdiv(?:idend|dend)?\b", re.IGNORECASE)
+EQUITY_SERIES = frozenset({"EQ", "BE", "BZ"})  # InvIT/REIT units (IV, RR) pay distributions
+
+
+class ParsedDividend(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    symbol: str
+    isin: str
+    ex_date: dt.date
+    amount: float  # rupees per share, summed over the record's dividends
+    subject: str
+
+
 class SymbolChange(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -145,6 +168,45 @@ def parse_corporate_actions(rows: list[dict[str, Any]]) -> tuple[list[ParsedActi
             out.append(ParsedAction(symbol=symbol, isin=isin, ex_date=ex_date,
                                     action_type=action_type, adj_factor=factor, subject=subject))
     return out, skipped
+
+
+def parse_dividend_amount(subject: str) -> float | None:
+    """Total cash dividend per share in one record; None when it names no amount."""
+    amounts = [float(a.replace(" ", "")) for a in _DIVIDEND.findall(" ".join(subject.split()))]
+    total = sum(amounts)
+    return total if amounts and total > 0 else None
+
+
+def parse_dividends(rows: list[dict[str, Any]]) -> tuple[list[ParsedDividend], int]:
+    """Equity dividends with an amount, and the count of equity records that mention a
+    dividend without one (reported, never guessed)."""
+    if not isinstance(rows, list):
+        raise NseFormatError(f"corporate actions payload is not a list: {type(rows).__name__}")
+    out: list[ParsedDividend] = []
+    unparsed = 0
+    for row in rows:
+        try:
+            subject = str(row["subject"])
+            symbol = str(row["symbol"]).strip()
+            isin = str(row["isin"]).strip()
+            ex_raw = str(row["exDate"]).strip()
+        except KeyError as exc:
+            raise NseFormatError(f"corporate action row missing {exc}") from exc
+        if str(row.get("series", "EQ")).strip() not in EQUITY_SERIES:
+            continue
+        if not _MENTIONS_DIVIDEND.search(subject):
+            continue
+        amount = parse_dividend_amount(subject)
+        if amount is None or ex_raw in ("", "-"):
+            unparsed += 1
+            continue
+        try:
+            ex_date = dt.datetime.strptime(ex_raw, "%d-%b-%Y").date()
+        except ValueError as exc:
+            raise NseFormatError(f"corporate action bad exDate {ex_raw!r}") from exc
+        out.append(ParsedDividend(symbol=symbol, isin=isin, ex_date=ex_date, amount=amount,
+                                  subject=subject))
+    return out, unparsed
 
 
 def parse_symbol_changes(text: str, *, min_rows: int = 100) -> list[SymbolChange]:

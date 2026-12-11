@@ -175,6 +175,25 @@ class CorporateAction(Base):
     fetched_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
 
 
+class Dividend(Base):
+    """Cash dividend per share (rupees, on the ex-date's share basis) from NSE corporate
+    actions, for total returns. Several dividends in one NSE record are summed into one row."""
+
+    __tablename__ = "dividends"
+    __table_args__ = (
+        UniqueConstraint("isin", "ex_date", "subject"),
+        CheckConstraint("amount > 0", name="amount_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    isin: Mapped[str] = mapped_column(ISIN, _isin_fk(), index=True)
+    ex_date: Mapped[dt.date] = mapped_column(index=True)
+    amount: Mapped[float]
+    subject: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(32))
+    fetched_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
+
+
 class Surveillance(Base):
     """One row per stock per list per date. No FK: lists include SME stocks not in master."""
 

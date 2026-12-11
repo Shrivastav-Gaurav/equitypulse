@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 
 from equitypulse.adjust import adjusted_prices, chain_as_of
 from equitypulse.db.models import CorporateAction, Security, TradingCalendar
+from equitypulse.dividends import dividends_for, total_return_index, with_dividends
 from equitypulse.factors.cross_section import cross_section, security_inputs
 from equitypulse.factors.momentum import RETURN_DAYS
 from equitypulse.factors.ranking import UNKNOWN_SECTOR, sector_percentiles, sector_sources
@@ -119,13 +120,15 @@ def run_ic_study(
     known_sectors_only: bool = False,
     factors: Sequence[str] = (*FACTORS, *VARIANTS),
     extra: ExtraFactors | None = None,
+    total_return: bool = False,
 ) -> ICStudy:
     """`regimes`: regime-gate state per date (see equitypulse.regime); a formation date with
     no state is labelled "unknown". Stocks without a sector are ranked against the whole
     eligible universe (sector_source "fallback", counted per record as `n_fallback`);
     `known_sectors_only` leaves them out instead, as a robustness check. `extra(d, inputs,
     sectors, price_factors)` adds factor columns for the eligible stocks of date d (T25/T26);
-    `factors` lists the columns scored."""
+    `factors` lists the columns scored. `total_return`: forward returns reinvest cash
+    dividends on their ex-date (equitypulse.dividends); else price only."""
     guard_window(end, holdout)
     calendar = sorted(session.scalars(select(TradingCalendar.date).where(
         TradingCalendar.is_trading_day.is_(True), TradingCalendar.date <= end,
@@ -140,7 +143,7 @@ def run_ic_study(
                else UNKNOWN_SECTOR)
         for isin in members
     }, dtype=object)
-    panel = _load_panel(session, members, start, end, gates)
+    panel = _load_panel(session, members, start, end, gates, total_return=total_return)
 
     position = {d: i for i, d in enumerate(calendar)}
     records, counts = [], {}
@@ -192,7 +195,7 @@ def _vol_scaled_momentum(today: pd.DataFrame, sectors: pd.Series) -> pd.Series:
 
 
 def _load_panel(session: Session, isins: list[str], start: dt.date, end: dt.date,
-                gates: Gates) -> dict[str, pd.DataFrame]:
+                gates: Gates, *, total_return: bool = False) -> dict[str, pd.DataFrame]:
     panel = {}
     for isin in isins:
         df = adjusted_prices(session, isin, end, start=start - LOOKBACK)  # nothing after `end`
@@ -216,6 +219,10 @@ def _load_panel(session: Session, isins: list[str], start: dt.date, end: dt.date
             & (history >= gates.min_history_days)
         )
         inputs["close"] = d["close"]
+        if total_return:  # dividends with ex-date <= end only
+            div = with_dividends(df, dividends_for(session, chain, end))
+            inputs["tr_index"] = total_return_index(d["close"], pd.Series(
+                div.to_numpy(), index=d.index))
         inputs["vol_126"] = d["close"].pct_change().rolling(VOL_DAYS, min_periods=VOL_DAYS).std()
         panel[isin] = inputs
     return panel
@@ -223,8 +230,9 @@ def _load_panel(session: Session, isins: list[str], start: dt.date, end: dt.date
 
 def _forward_return(frame: pd.DataFrame, entry: dt.date, exit_day: dt.date) -> float:
     """Close-to-close, to the last close on or before `exit_day` (a stock that stops trading
-    keeps its last price); NaN if it never trades after entry."""
-    closes = frame["close"]
+    keeps its last price); NaN if it never trades after entry. With a `tr_index` column the
+    return includes dividends reinvested."""
+    closes = frame["tr_index"] if "tr_index" in frame else frame["close"]
     after = closes[(closes.index > entry) & (closes.index <= exit_day)]
     if after.empty:
         return float("nan")
