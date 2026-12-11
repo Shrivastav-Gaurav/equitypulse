@@ -139,11 +139,13 @@ stop rule is unchanged:
   EASEMYTRIP, SAPPHIRE, NAZARA, IOLCP, PCJEWELLER and any others found), via
   `config/manual_data.yaml` with the usual checks.
 
-**How 12m is judged.** 12m is judged on the overlapping monthly view with Newey-West t (11
-lags), as "How it is reported" set out. The every-12th-month view is reported for each of the
-12 start months as a sensitivity only. This amends the 2026-12-09 definition, which required
-the bar on both views at 12m too; the amendment was made after the baseline was seen (on the
-baseline it changes no line from fail to pass). 6m is still judged on both views.
+**How 12m is judged.** The verdict uses the original 2026-12-09 definition: at 12m, as at 6m,
+the bar must pass on both the overlapping monthly view (Newey-West t, 11 lags) and the
+non-overlapping view (every 12th month-end). Two sensitivities are reported, labelled "not used
+for the verdict": the overlapping view on its own, and the non-overlapping view from each of the
+12 possible start months. This paragraph was written after the baseline was seen; an earlier
+draft of it (commit f04d2b9) proposed judging 12m on the overlapping view alone and was
+withdrawn before any re-run.
 
 **Known limitations, not changed:**
 - own-history valuation inputs (need 24 earlier month-ends; start around mid-2020);
