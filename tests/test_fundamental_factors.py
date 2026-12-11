@@ -38,12 +38,16 @@ Q_ENDS = [D(2022, 6, 30), D(2022, 9, 30), D(2022, 12, 31), D(2023, 3, 31), D(202
 # ── the point-in-time view ────────────────────────────────────────────────────
 
 
-def test_a_period_is_invisible_before_its_filing_date_and_a_restatement_after_its_own():
+def test_a_filing_is_usable_only_after_its_filing_date():
+    # Audit correction (2026-12-11): a result filed on D (often after the close) is usable
+    # from the next trading day, so on a trading day D only filing_date < D is read.
     book = Book(rows(("quarterly", D(2024, 3, 31), "revenue", D(2024, 5, 10), 100.0),
                      ("quarterly", D(2024, 3, 31), "revenue", D(2024, 8, 10), 90.0)))
     assert book.as_of(D(2024, 5, 9)).quarterly.empty
-    assert book.as_of(D(2024, 5, 10)).quarterly.loc[D(2024, 3, 31), "revenue"] == 100.0
-    assert book.as_of(D(2024, 8, 10)).quarterly.loc[D(2024, 3, 31), "revenue"] == 90.0
+    assert book.as_of(D(2024, 5, 10)).quarterly.empty
+    assert book.as_of(D(2024, 5, 13)).quarterly.loc[D(2024, 3, 31), "revenue"] == 100.0
+    assert book.as_of(D(2024, 8, 10)).quarterly.loc[D(2024, 3, 31), "revenue"] == 100.0
+    assert book.as_of(D(2024, 8, 12)).quarterly.loc[D(2024, 3, 31), "revenue"] == 90.0
 
 
 def test_a_zero_attributable_profit_is_treated_as_missing():
@@ -116,9 +120,10 @@ def test_growth_from_a_negative_base_keeps_its_direction():
 
 
 def test_before_the_june_filing_the_march_quarter_is_the_latest():
-    st = growth_book().as_of(D(2024, 8, 13))  # Jun 2024 is filed on 2024-08-14
-    assert growth.growth_inputs(st, share_counts(st.quarterly, []))["_quarter_end"] == D(
-        2024, 3, 31)
+    for day in (D(2024, 8, 13), D(2024, 8, 14)):  # Jun 2024 is filed on 2024-08-14
+        st = growth_book().as_of(day)
+        assert growth.growth_inputs(st, share_counts(st.quarterly, []))["_quarter_end"] == D(
+            2024, 3, 31)
 
 
 # ── quality and Piotroski ─────────────────────────────────────────────────────
@@ -280,3 +285,21 @@ def test_a_count_from_an_older_quarter_still_prices_a_fresh_stock():
                       "operating_profit": [20.0] * 8}, ends)
     out = stock_inputs(Book(rows(*items)), [], pd.Series({D(2024, 6, 28): 100.0}))
     assert out.loc[D(2024, 6, 28), "market_cap"] == pytest.approx(1000.0)
+
+
+def test_the_share_count_on_a_date_reads_no_later_quarter_or_action():
+    # Audit correction (2026-12-11). Six quarters of 10 crore shares, then 16 crore in Dec
+    # 2023 (an issue). On 2024-01-31 the jump is 1.6x its known neighbours, so the outlier rule
+    # drops it and the count stays 10. Two later quarters at 16, and a 1:1 bonus in 2024, are
+    # not known then and must not change that (reading them, the jump looks normal).
+    from equitypulse.factors.fundamental_panel import stock_inputs
+
+    ends = Q_ENDS[:9]  # Jun 2022 .. Jun 2024
+    profit = [10.0] * 6 + [32.0, 32.0, 32.0]
+    eps = [1.0] * 6 + [2.0, 2.0, 1.0]  # Jun 2024 filed after the bonus: on the new basis
+    items = quarters({"revenue": [100.0] * 9, "net_profit": profit, "eps": eps,
+                      "operating_profit": [20.0] * 9}, ends, lag=20)
+    actions = [(D(2024, 5, 15), 2.0)]
+    day = D(2024, 1, 31)  # Dec 2023 filed 2024-01-20
+    out = stock_inputs(Book(rows(*items)), actions, pd.Series({day: 100.0}))
+    assert out.loc[day, "market_cap"] == pytest.approx(10.0 * 100.0)

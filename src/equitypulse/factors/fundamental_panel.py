@@ -29,7 +29,6 @@ QUARTER_DAYS = 200  # a quarter is stale once it is older than this (deadline 45
 YEAR_DAYS = 550     # a fiscal year: 365 + the 180-day annual report lag + slack
 CASH_YEAR_DAYS = 730
 CLOSE_SLACK = dt.timedelta(days=7)
-FOREVER = dt.date(9999, 12, 31)
 
 INPUTS = [*growth.SCORE_INPUTS, *quality.SCORE_INPUTS, *valuation.SCORE_INPUTS,
           *frameworks.MOHANRAM_PARTS]
@@ -105,10 +104,13 @@ def stock_inputs(book: Book, actions: Sequence[Action], closes: pd.Series, *,
     """One row per date of `closes` (ascending month-ends): the INPUTS, market cap, and
     `has_<field>` flags for the coverage table. `ev_gross`: EV without netting cash, for every
     stock (Tapetide has cash almost only for today's members: the robustness variant)."""
-    counts = share_counts(book.as_of(FOREVER).quarterly, actions)
     rows = []
     for day, price in closes.items():
         st = book.as_of(day)
+        # Counts on day's basis from what was known on day: quarters filed before it, splits
+        # and bonuses with ex-date on or before it (audit correction, 2026-12-11).
+        known = [a for a in actions if a[0] <= day]
+        counts = share_counts(st.quarterly, known)
         g = growth.growth_inputs(st, counts)
         q = quality.quality_inputs(st, counts)
         annual = quality.annual_frame(st, counts)
@@ -136,7 +138,7 @@ def stock_inputs(book: Book, actions: Sequence[Action], closes: pd.Series, *,
             borrowings = cash = math.nan
         count_end = (latest_count(counts, list(sq.index), eps=sq.get("eps"))
                      if not sq.empty else None)
-        shares = (shares_on(counts, count_end, day, actions)
+        shares = (shares_on(counts, count_end, day, known)
                   if count_end is not None and quarter_ok else math.nan)
         y = valuation.yields(
             price=float(price), shares=shares,

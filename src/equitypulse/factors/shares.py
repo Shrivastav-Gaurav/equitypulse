@@ -6,8 +6,9 @@ FY2020), the rest is not. Each quarter's count profit / EPS is therefore put on 
 (every split and bonus applied) by choosing how many of the actions after its period end the
 EPS already reflects: the choice that lands closest to the next quarter's count. Splits and
 bonuses multiply the count by k = 1 / adj_factor (at least 1.1 for the ratios NSE lists), well
-above quarter-to-quarter issuance, so the choice is clear. The basis choice reads later
-quarters; the count used on a date D is that of a quarter filed by D, divided back to D's basis.
+above quarter-to-quarter issuance, so the choice is clear. On a date D the panel passes only
+the quarters filed before D and the actions with ex-date on or before D, so "today's basis" is
+D's basis and neither the basis choice nor the outlier rule reads anything later.
 """
 
 from __future__ import annotations

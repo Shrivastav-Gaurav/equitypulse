@@ -1,8 +1,10 @@
 """One company's statements as they were public on a date.
 
-A factor for date D reads only rows with filing_date <= D (CLAUDE.md, no look-ahead). Where a
-period was filed more than once, the latest filing on or before D wins. Tapetide's numbers may
-already include a later restatement (RESTATEMENT_CAVEAT in fundamentals.py).
+A factor for trading day D reads only rows with filing_date < D: a filing is usable from the
+trading day after its filing date (results often land after the close; audit correction,
+2026-12-11). Where a period was filed more than once, the latest filing before D wins.
+Tapetide's numbers may already include a later restatement (RESTATEMENT_CAVEAT in
+fundamentals.py).
 """
 
 from __future__ import annotations
@@ -56,7 +58,8 @@ class Book:
         self._cache: dict[int, Statements] = {}
 
     def as_of(self, day: dt.date) -> Statements:
-        n = bisect.bisect_right(self.filing_dates, day)
+        """What was public on trading day `day`: filings strictly before it."""
+        n = bisect.bisect_left(self.filing_dates, day)
         if n not in self._cache:
             self._cache[n] = self._build(self.filing_dates[n - 1] if n else None)
         return self._cache[n]
