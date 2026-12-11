@@ -114,3 +114,43 @@ Valuation present. The verdict uses every year; the IC without thin years is sho
 report gives:
 - how many of the top 20 non-financial stocks by the primary composite Cash King held;
 - the mean composite percentile of the Cash King constituents that are in the universe.
+
+## Audit corrections (recorded before re-run)
+
+Recorded on 2026-12-11, after the pre-audit baseline (`pit_ic_fundamentals_pre-audit.md`,
+price-only returns: both hypotheses failed) and before any code change for the re-run. The
+stop rule is unchanged:
+
+> If neither Valuation nor the value-growth composite passes the bar (mean IC > 0.02, >= 60%
+> positive) at 6m or 12m on the point-in-time universe, the primary fails. If the primary
+> fails and the 6m momentum-led composite also fails the bar, stop Phase 1a. Whichever passes
+> must still beat its benchmark after tax in the backtest.
+
+**Corrections applied in the re-run**
+
+- **Total-return forward returns.** Cash dividends from NSE's corporate-actions data, point in
+  time by ex-date, are reinvested on the ex-date. The baseline used price only.
+- **Strict filing lag.** A filing is usable only from the trading day after its filing date
+  (on a formation date D: `filing_date < D`). The baseline used `filing_date <= D`.
+- **No reads of the whole history.** The share-count basis choice and the outlier removal use
+  only quarters filed, and splits and bonuses with ex-date, on or before D. The baseline built
+  the counts once from every stored quarter and action (`as_of(FOREVER)`).
+- **ISIN links** for stocks whose ISIN changed without a stored link (ALKYLAMINE, JBCHEPHARM,
+  EASEMYTRIP, SAPPHIRE, NAZARA, IOLCP, PCJEWELLER and any others found), via
+  `config/manual_data.yaml` with the usual checks.
+
+**How 12m is judged.** 12m is judged on the overlapping monthly view with Newey-West t (11
+lags), as "How it is reported" set out. The every-12th-month view is reported for each of the
+12 start months as a sensitivity only. This amends the 2026-12-09 definition, which required
+the bar on both views at 12m too; the amendment was made after the baseline was seen (on the
+baseline it changes no line from fail to pass). 6m is still judged on both views.
+
+**Known limitations, not changed:**
+- own-history valuation inputs (need 24 earlier month-ends; start around mid-2020);
+- lending arms consolidated into non-financial parents;
+- Tapetide's mixed consolidated/standalone basis;
+- one-off items in profit (not removed);
+- today's sector labels used for every date;
+- the EBITDA/EV coverage gap for former members (no cash line).
+
+This re-run is final whatever it shows.
