@@ -872,10 +872,10 @@ def ic_fundamentals(
             typer.echo(f"{f:30} {h:4} IC {o.mean_ic:+.3f} ({n.mean_ic:+.3f})  positive "
                        f"{o.pct_positive:.0%} ({n.pct_positive:.0%})  NW t {o.t_stat:+.2f}  "
                        f"{'PASS' if j.passes else 'fail'}")
-    for f, h in [k for k in fic.JUDGED_PRIMARY if k[1] in fic.OVERLAPPING_ONLY]:
+    for f, h in [k for k in fic.JUDGED_PRIMARY if k[1] in fic.SENSITIVITY_HORIZONS]:
         t = fic.start_month_sensitivity(study, f, h)
         ok = ((t["mean_ic"] > fic.BAR_MEAN_IC) & (t["pct_positive"] >= fic.BAR_POSITIVE)).sum()
-        typer.echo(f"{f:30} {h:4} non-overlapping from each start month: mean IC "
+        typer.echo(f"{f:30} {h:4} (not used for the verdict) each start month: mean IC "
                    f"{t['mean_ic'].min():+.3f}..{t['mean_ic'].max():+.3f}, bar met from "
                    f"{ok} of {len(t)}")
     typer.echo(fic.verdict(judged).decision)

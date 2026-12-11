@@ -17,9 +17,9 @@ from equitypulse.research.fundamentals_ic import (
     JUDGED_PRIMARY,
     JUDGED_SECONDARY,
     NAMES,
-    OVERLAPPING_ONLY,
     PRIMARY,
     SECONDARY,
+    SENSITIVITY_HORIZONS,
     THIN_RATIO,
     TOP_PICKS,
     Judged,
@@ -129,11 +129,8 @@ def write_fundamentals_report(r: ReportInputs, path: Path) -> None:
           if r.variant else []),
         "## Verdict against the stop rule",
         "",
-        f"Bar: mean IC > {BAR_MEAN_IC} and ≥ {BAR_POSITIVE:.0%} of periods positive. "
-        + ("6m must pass on both the non-overlapping and the overlapping monthly view; 12m is "
-           "judged on the overlapping monthly view (Newey-West, 11 lags), its non-overlapping "
-           "view is a sensitivity (see below)." if r.total_return else
-           "On both the non-overlapping and the overlapping monthly view."),
+        f"Bar: mean IC > {BAR_MEAN_IC} and ≥ {BAR_POSITIVE:.0%} of periods positive, on both the "
+        "non-overlapping and the overlapping monthly view, at 6m and at 12m.",
         "",
         *_judged_table(r.judged, JUDGED_PRIMARY + JUDGED_SECONDARY),
         "",
@@ -165,10 +162,21 @@ def write_fundamentals_report(r: ReportInputs, path: Path) -> None:
                   *_judged_table(r.judged_inputs, [(f, h) for f in INPUT_FACTORS
                                                    for h in HORIZONS]), ""]
     if r.total_return:
-        lines += ["## 12m: the non-overlapping view from every start month", "",
-                  "A sensitivity, not the judged view. Each row takes every 12th month-end from "
-                  "a different first month.", ""]
-        for f, h in [k for k in JUDGED_PRIMARY if k[1] in OVERLAPPING_ONLY]:
+        lines += ["## 12m sensitivities (not used for the verdict)", "",
+                  "The verdict needs the bar on both views. Shown for the record: the overlapping "
+                  "monthly view on its own, and the non-overlapping view from each of the 12 "
+                  "start months (every 12th month-end from a different first month).", "",
+                  "| Factor | Overlapping monthly alone: months, mean IC, % positive, NW t | "
+                  "Bar on that view alone (not used for the verdict) |", "| --- | --- | --- |"]
+        sens_keys = [k for k in JUDGED_PRIMARY if k[1] in SENSITIVITY_HORIZONS]
+        for f, h in sens_keys:
+            o = r.judged[(f, h)].overlapping
+            if o:
+                lines.append(f"| {NAMES[f]}, {h} | {o.periods}, {o.mean_ic:+.3f}, "
+                             f"{_pct(o.pct_positive)}, {o.t_stat:+.2f} | "
+                             f"{'pass' if o.passes else 'fail'} |")
+        lines.append("")
+        for f, h in sens_keys:
             t = start_month_sensitivity(s, f, h)
             if t.empty:
                 continue
@@ -181,7 +189,8 @@ def write_fundamentals_report(r: ReportInputs, path: Path) -> None:
                              f"| {_pct(row['pct_positive'])} | {'pass' if ok else 'fail'} |")
             passed = int(((t["mean_ic"] > BAR_MEAN_IC)
                           & (t["pct_positive"] >= BAR_POSITIVE)).sum())
-            lines += ["", f"Passes from {passed} of {len(t)} start months.", ""]
+            lines += ["", f"Passes from {passed} of {len(t)} start months (not used for the "
+                      "verdict).", ""]
     lines += ["## By year (overlapping monthly view)", ""]
     for f, h in JUDGED_PRIMARY + JUDGED_SECONDARY:
         t = by_year_monthly(s, f, h)

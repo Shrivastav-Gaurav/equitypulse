@@ -56,9 +56,9 @@ INPUT_OF = {f"input_{k}": (name, k) for name, (cols, _) in FACTOR_INPUTS.items()
 INPUT_FACTORS = tuple(INPUT_OF)
 NAMES |= {f: f"{name}: {k}" for f, (name, k) in INPUT_OF.items()}
 STUDY_FACTORS = (*FACTORS, *INPUT_FACTORS)
-# Audit corrections (2026-12-11): 12m is judged on the overlapping monthly view alone; the
-# every-12th-month view is a sensitivity, shown for each start month. 6m needs both views.
-OVERLAPPING_ONLY = frozenset({"12m"})
+# The verdict needs both views at 6m and 12m (2026-12-09). At 12m the overlapping view alone
+# and the every-12th-month view from each start month are reported as sensitivities only.
+SENSITIVITY_HORIZONS = frozenset({"12m"})
 
 
 class FundamentalHook:
@@ -143,8 +143,6 @@ class Judged(BaseModel):
 
     @property
     def passes(self) -> bool:
-        if self.horizon in OVERLAPPING_ONLY:
-            return bool(self.overlapping and self.overlapping.passes)
         return bool(self.non_overlapping and self.overlapping and self.non_overlapping.passes
                     and self.overlapping.passes)
 

@@ -43,12 +43,12 @@ def study(ics: dict[tuple[str, str], list[float]]) -> ICStudy:
                    member_counts=pd.Series(dtype=float))
 
 
-def test_12m_is_judged_on_the_overlapping_view_and_6m_on_both():
-    # Audit corrections (2026-12-11): every 12th month-end negative, the rest positive. At 12m
-    # the overlapping monthly view decides; at 6m the non-overlapping view must pass too.
+def test_the_bar_must_hold_on_both_views_at_6m_and_12m():
+    # The 2026-12-09 definition, kept by the audit corrections: every 12th (6th) month-end
+    # negative, the rest positive: the overlapping view passes, the non-overlapping one fails.
     values = [0.08 if i % 12 else -0.05 for i in range(72)]
     j12 = judge(study({(PRIMARY, "12m"): values}), [PRIMARY])[(PRIMARY, "12m")]
-    assert j12.overlapping.passes and not j12.non_overlapping.passes and j12.passes
+    assert j12.overlapping.passes and not j12.non_overlapping.passes and not j12.passes
     six = [0.08 if i % 6 else -0.05 for i in range(72)]
     j6 = judge(study({(PRIMARY, "6m"): six}), [PRIMARY])[(PRIMARY, "6m")]
     assert j6.overlapping.passes and not j6.non_overlapping.passes and not j6.passes
@@ -122,8 +122,8 @@ def test_the_report_states_total_returns_the_12m_rule_inputs_and_start_months(tm
         judged_inputs=judge(s, INPUT_FACTORS)), path)
     text = path.read_text(encoding="utf-8")
     assert "total return, cash dividends" in text
-    assert "12m is judged on the overlapping monthly view" in text
+    assert "on both the non-overlapping and the overlapping monthly view, at 6m and at 12m" in text
+    assert "## 12m sensitivities (not used for the verdict)" in text
     assert "## Each input on its own" in text and "Valuation: earnings_yield" in text
-    assert "## 12m: the non-overlapping view from every start month" in text
-    assert "Passes from 12 of 12 start months." in text
+    assert "Passes from 12 of 12 start months (not used for the verdict)." in text
     assert "Audit corrections applied in this run" in text
