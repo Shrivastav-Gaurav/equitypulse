@@ -156,3 +156,40 @@ withdrawn before any re-run.
 - the EBITDA/EV coverage gap for former members (no cash line).
 
 This re-run is final whatever it shows.
+
+## Verdict
+
+Run 2026-12-11, after the audit corrections above: total returns (cash dividends reinvested on
+the ex-date), strict filing lag, no whole-history reads, the JBCHEPHARM split added. Reports:
+`docs/research/pit_ic_fundamentals.md` (net EV, as recorded) and
+`docs/research/pit_ic_fundamentals_ev_gross.md` (gross EV, a sensitivity). Pre-audit baseline
+kept in the `_pre-audit` files.
+
+**Recorded rule** (unchanged, quoted from "Stop rule"):
+
+> If neither Valuation nor the value-growth composite passes the bar (mean IC > 0.02, >= 60%
+> positive) at 6m or 12m on the point-in-time universe, the primary fails. If the primary
+> fails and the 6m momentum-led composite also fails the bar, stop Phase 1a.
+
+The bar must hold on both the non-overlapping and the overlapping monthly view, at 6m and 12m.
+
+| Judged line | Non-overlapping: periods, mean IC, % positive | Overlapping monthly: months, mean IC, % positive, NW t | Bar |
+| --- | --- | --- | --- |
+| Valuation, 6m | 12, +0.007, 58.3% | 72, +0.005, 56.9%, +0.20 | fail |
+| Valuation, 12m | 6, +0.035, 50.0% | 66, +0.035, 59.1%, +1.03 | fail |
+| Value with growth (primary), 6m | 12, -0.016, 33.3% | 72, -0.015, 43.1%, -0.67 | fail |
+| Value with growth (primary), 12m | 6, -0.016, 33.3% | 66, -0.027, 42.4%, -1.08 | fail |
+| 6m momentum-led composite (secondary), 6m | 12, +0.017, 50.0% | 72, +0.011, 52.8%, +0.48 | fail |
+
+The gross-EV variant gives the same result on every judged line (Valuation 12m: +0.038 / 50.0%
+non-overlapping, +0.030 / 58.3% overlapping; fail).
+
+Sensitivities, not used for the verdict: Valuation 12m on the overlapping view alone fails
+(59.1% positive); from the 12 start months it meets the bar from 6, the primary from 1 (gross
+EV: 6 and 0).
+
+Phase 1a stopped on 2026-12-11 under the pre-registered stop rule.
+
+Noted for any later phase, not acted on here: on its own, cash conversion passes at 6m and 12m
+and EBITDA/EV passes at 12m (both views, NW t > 2); the own-history valuation inputs and ROCE
+are negative. These are 26 unjudged lines and were not pre-registered.
