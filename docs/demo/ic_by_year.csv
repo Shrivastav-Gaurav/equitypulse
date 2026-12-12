@@ -1,0 +1,410 @@
+test,factor,horizon,year,months,mean_ic,pct_positive,top_minus_ew
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,10d,2019,3,0.0596,0.6667,0.0033
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,10d,2020,12,-0.0613,0.4167,-0.0056
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,10d,2021,12,-0.0176,0.4167,0.0079
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,10d,2022,12,-0.0054,0.5833,0.0031
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,10d,2023,12,-0.0085,0.5000,0.0086
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,10d,2024,12,0.0034,0.5833,-0.0022
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,10d,2025,9,-0.0468,0.3333,-0.0031
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,1m,2019,3,0.0545,0.6667,0.0101
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,1m,2020,12,-0.0611,0.3333,0.0053
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,1m,2021,12,-0.0078,0.5000,0.0161
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,1m,2022,12,0.0413,0.7500,0.0079
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,1m,2023,12,0.0105,0.5000,0.0086
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,1m,2024,12,-0.0181,0.5000,-0.0033
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,1m,2025,9,-0.0527,0.4444,-0.0056
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,3m,2019,3,0.2868,1.0000,0.0581
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,3m,2020,12,-0.0749,0.3333,0.0321
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,3m,2021,12,0.0479,0.7500,0.0345
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,3m,2022,12,0.0536,0.8333,0.0224
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,3m,2023,12,0.0740,0.8333,0.0462
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,3m,2024,12,-0.0443,0.4167,-0.0117
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,3m,2025,6,-0.0847,0.5000,-0.0204
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,6m,2019,3,0.2855,1.0000,0.1143
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,6m,2020,12,-0.0621,0.3333,0.1200
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,6m,2021,12,0.0811,0.9167,0.0405
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,6m,2022,12,0.0703,0.8333,0.0328
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,6m,2023,12,0.1186,0.9167,0.0981
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,6m,2024,12,-0.0139,0.5000,-0.0058
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_momentum,6m,2025,4,-0.0532,0.2500,-0.0298
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,10d,2019,3,-0.0229,0.0000,0.0016
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,10d,2020,12,-0.0010,0.5000,-0.0092
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,10d,2021,12,-0.0137,0.4167,0.0008
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,10d,2022,12,0.0058,0.5000,-0.0002
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,10d,2023,12,0.0114,0.6667,-0.0038
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,10d,2024,12,-0.0108,0.4167,-0.0002
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,10d,2025,9,0.0186,0.5556,0.0011
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,1m,2019,3,0.0067,0.6667,0.0092
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,1m,2020,12,-0.0144,0.5833,-0.0160
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,1m,2021,12,-0.0033,0.5833,0.0038
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,1m,2022,12,-0.0081,0.5833,-0.0052
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,1m,2023,12,0.0267,0.7500,-0.0030
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,1m,2024,12,-0.0096,0.5000,-0.0004
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,1m,2025,9,0.0138,0.7778,0.0006
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,3m,2019,3,-0.0391,0.3333,0.0072
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,3m,2020,12,-0.0100,0.5000,-0.0083
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,3m,2021,12,-0.0073,0.2500,0.0123
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,3m,2022,12,-0.0217,0.4167,-0.0042
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,3m,2023,12,-0.0383,0.2500,-0.0128
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,3m,2024,12,0.0326,0.7500,0.0120
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,3m,2025,6,-0.0362,0.3333,-0.0045
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,6m,2019,3,-0.0070,0.3333,0.0427
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,6m,2020,12,-0.0085,0.5833,-0.0054
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,6m,2021,12,-0.0254,0.4167,0.0158
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,6m,2022,12,-0.0349,0.3333,-0.0136
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,6m,2023,12,-0.0229,0.3333,-0.0247
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,6m,2024,12,0.0191,0.5833,0.0028
+"Smoke test (today's members, SURVIVORSHIP-BIASED)",pct_volume_delivery,6m,2025,4,0.0216,0.5000,0.0167
+Point-in-time price factors,pct_momentum,10d,2019,8,0.0362,0.6250,0.0008
+Point-in-time price factors,pct_momentum,10d,2020,12,-0.0581,0.4167,-0.0095
+Point-in-time price factors,pct_momentum,10d,2021,12,-0.0227,0.4167,0.0058
+Point-in-time price factors,pct_momentum,10d,2022,12,-0.0127,0.3333,0.0034
+Point-in-time price factors,pct_momentum,10d,2023,12,-0.0241,0.5000,0.0030
+Point-in-time price factors,pct_momentum,10d,2024,12,-0.0075,0.6667,-0.0015
+Point-in-time price factors,pct_momentum,10d,2025,9,-0.0526,0.3333,-0.0062
+Point-in-time price factors,pct_momentum,1m,2019,8,0.0778,0.7500,0.0108
+Point-in-time price factors,pct_momentum,1m,2020,12,-0.0621,0.3333,-0.0019
+Point-in-time price factors,pct_momentum,1m,2021,12,-0.0188,0.2500,0.0106
+Point-in-time price factors,pct_momentum,1m,2022,12,0.0284,0.5833,0.0056
+Point-in-time price factors,pct_momentum,1m,2023,12,-0.0100,0.4167,0.0039
+Point-in-time price factors,pct_momentum,1m,2024,12,-0.0268,0.3333,-0.0051
+Point-in-time price factors,pct_momentum,1m,2025,9,-0.0675,0.3333,-0.0112
+Point-in-time price factors,pct_momentum,3m,2019,8,0.1458,0.8750,0.0336
+Point-in-time price factors,pct_momentum,3m,2020,12,-0.0713,0.3333,0.0130
+Point-in-time price factors,pct_momentum,3m,2021,12,0.0469,0.5833,0.0187
+Point-in-time price factors,pct_momentum,3m,2022,12,0.0294,0.5833,0.0167
+Point-in-time price factors,pct_momentum,3m,2023,12,0.0433,0.6667,0.0287
+Point-in-time price factors,pct_momentum,3m,2024,12,-0.0453,0.3333,-0.0157
+Point-in-time price factors,pct_momentum,3m,2025,6,-0.1029,0.3333,-0.0304
+Point-in-time price factors,pct_momentum,6m,2019,8,0.2544,1.0000,0.1155
+Point-in-time price factors,pct_momentum,6m,2020,12,-0.0753,0.4167,0.0710
+Point-in-time price factors,pct_momentum,6m,2021,12,0.0937,0.9167,0.0181
+Point-in-time price factors,pct_momentum,6m,2022,12,0.0389,0.6667,0.0167
+Point-in-time price factors,pct_momentum,6m,2023,12,0.0995,0.9167,0.0692
+Point-in-time price factors,pct_momentum,6m,2024,12,-0.0080,0.5000,-0.0117
+Point-in-time price factors,pct_momentum,6m,2025,4,-0.0761,0.2500,-0.0337
+Point-in-time price factors,pct_momentum_volscaled,10d,2019,8,0.0350,0.6250,0.0038
+Point-in-time price factors,pct_momentum_volscaled,10d,2020,12,-0.0555,0.4167,-0.0078
+Point-in-time price factors,pct_momentum_volscaled,10d,2021,12,-0.0259,0.5000,0.0037
+Point-in-time price factors,pct_momentum_volscaled,10d,2022,12,-0.0190,0.3333,0.0015
+Point-in-time price factors,pct_momentum_volscaled,10d,2023,12,-0.0291,0.5000,-0.0007
+Point-in-time price factors,pct_momentum_volscaled,10d,2024,12,-0.0047,0.6667,-0.0017
+Point-in-time price factors,pct_momentum_volscaled,10d,2025,9,-0.0478,0.3333,-0.0052
+Point-in-time price factors,pct_momentum_volscaled,1m,2019,8,0.0704,0.7500,0.0157
+Point-in-time price factors,pct_momentum_volscaled,1m,2020,12,-0.0608,0.3333,0.0002
+Point-in-time price factors,pct_momentum_volscaled,1m,2021,12,-0.0174,0.4167,0.0102
+Point-in-time price factors,pct_momentum_volscaled,1m,2022,12,0.0250,0.5833,0.0038
+Point-in-time price factors,pct_momentum_volscaled,1m,2023,12,-0.0210,0.4167,-0.0027
+Point-in-time price factors,pct_momentum_volscaled,1m,2024,12,-0.0240,0.4167,-0.0080
+Point-in-time price factors,pct_momentum_volscaled,1m,2025,9,-0.0627,0.3333,-0.0095
+Point-in-time price factors,pct_momentum_volscaled,3m,2019,8,0.1483,0.8750,0.0465
+Point-in-time price factors,pct_momentum_volscaled,3m,2020,12,-0.0649,0.3333,0.0123
+Point-in-time price factors,pct_momentum_volscaled,3m,2021,12,0.0469,0.6667,0.0234
+Point-in-time price factors,pct_momentum_volscaled,3m,2022,12,0.0277,0.5833,0.0109
+Point-in-time price factors,pct_momentum_volscaled,3m,2023,12,0.0366,0.6667,0.0131
+Point-in-time price factors,pct_momentum_volscaled,3m,2024,12,-0.0430,0.5000,-0.0208
+Point-in-time price factors,pct_momentum_volscaled,3m,2025,6,-0.0931,0.5000,-0.0294
+Point-in-time price factors,pct_momentum_volscaled,6m,2019,8,0.2694,1.0000,0.1262
+Point-in-time price factors,pct_momentum_volscaled,6m,2020,12,-0.0689,0.4167,0.0723
+Point-in-time price factors,pct_momentum_volscaled,6m,2021,12,0.0936,0.9167,0.0279
+Point-in-time price factors,pct_momentum_volscaled,6m,2022,12,0.0380,0.7500,0.0149
+Point-in-time price factors,pct_momentum_volscaled,6m,2023,12,0.0947,0.9167,0.0422
+Point-in-time price factors,pct_momentum_volscaled,6m,2024,12,-0.0033,0.5000,-0.0132
+Point-in-time price factors,pct_momentum_volscaled,6m,2025,4,-0.0660,0.2500,-0.0267
+Point-in-time price factors,pct_volume_delivery,10d,2019,8,0.0109,0.3750,0.0028
+Point-in-time price factors,pct_volume_delivery,10d,2020,12,0.0191,0.5833,0.0019
+Point-in-time price factors,pct_volume_delivery,10d,2021,12,0.0144,0.5833,-0.0008
+Point-in-time price factors,pct_volume_delivery,10d,2022,12,0.0056,0.4167,0.0027
+Point-in-time price factors,pct_volume_delivery,10d,2023,12,0.0272,0.8333,-0.0003
+Point-in-time price factors,pct_volume_delivery,10d,2024,12,0.0094,0.4167,0.0036
+Point-in-time price factors,pct_volume_delivery,10d,2025,9,0.0233,0.4444,0.0030
+Point-in-time price factors,pct_volume_delivery,1m,2019,8,0.0342,0.7500,0.0077
+Point-in-time price factors,pct_volume_delivery,1m,2020,12,-0.0148,0.5000,0.0044
+Point-in-time price factors,pct_volume_delivery,1m,2021,12,0.0202,0.6667,0.0013
+Point-in-time price factors,pct_volume_delivery,1m,2022,12,0.0030,0.5000,-0.0013
+Point-in-time price factors,pct_volume_delivery,1m,2023,12,0.0528,0.7500,0.0010
+Point-in-time price factors,pct_volume_delivery,1m,2024,12,0.0123,0.6667,0.0035
+Point-in-time price factors,pct_volume_delivery,1m,2025,9,0.0311,0.8889,0.0051
+Point-in-time price factors,pct_volume_delivery,3m,2019,8,-0.0050,0.3750,-0.0047
+Point-in-time price factors,pct_volume_delivery,3m,2020,12,0.0092,0.4167,0.0159
+Point-in-time price factors,pct_volume_delivery,3m,2021,12,0.0103,0.6667,0.0142
+Point-in-time price factors,pct_volume_delivery,3m,2022,12,0.0020,0.5000,0.0055
+Point-in-time price factors,pct_volume_delivery,3m,2023,12,-0.0194,0.4167,-0.0012
+Point-in-time price factors,pct_volume_delivery,3m,2024,12,0.0608,0.8333,0.0195
+Point-in-time price factors,pct_volume_delivery,3m,2025,6,-0.0109,0.5000,0.0057
+Point-in-time price factors,pct_volume_delivery,6m,2019,8,0.0198,0.5000,0.0248
+Point-in-time price factors,pct_volume_delivery,6m,2020,12,0.0056,0.5833,0.0229
+Point-in-time price factors,pct_volume_delivery,6m,2021,12,-0.0025,0.4167,0.0165
+Point-in-time price factors,pct_volume_delivery,6m,2022,12,-0.0015,0.4167,0.0097
+Point-in-time price factors,pct_volume_delivery,6m,2023,12,0.0011,0.5000,-0.0032
+Point-in-time price factors,pct_volume_delivery,6m,2024,12,0.0438,0.7500,0.0094
+Point-in-time price factors,pct_volume_delivery,6m,2025,4,0.0317,0.5000,0.0322
+Point-in-time fundamentals (total return),composite_momentum_6m,12m,2019,8,0.0562,0.7500,-0.0437
+Point-in-time fundamentals (total return),composite_momentum_6m,12m,2020,12,-0.1408,0.0833,0.0045
+Point-in-time fundamentals (total return),composite_momentum_6m,12m,2021,12,-0.0617,0.0833,0.0187
+Point-in-time fundamentals (total return),composite_momentum_6m,12m,2022,12,0.0620,1.0000,0.0335
+Point-in-time fundamentals (total return),composite_momentum_6m,12m,2023,12,0.1465,1.0000,0.0713
+Point-in-time fundamentals (total return),composite_momentum_6m,12m,2024,10,-0.0282,0.3000,-0.0158
+Point-in-time fundamentals (total return),composite_momentum_6m,6m,2019,8,0.1128,0.6250,0.0184
+Point-in-time fundamentals (total return),composite_momentum_6m,6m,2020,12,-0.1185,0.1667,0.0253
+Point-in-time fundamentals (total return),composite_momentum_6m,6m,2021,12,-0.0401,0.2500,0.0409
+Point-in-time fundamentals (total return),composite_momentum_6m,6m,2022,12,0.0607,0.7500,0.0158
+Point-in-time fundamentals (total return),composite_momentum_6m,6m,2023,12,0.1021,1.0000,0.0220
+Point-in-time fundamentals (total return),composite_momentum_6m,6m,2024,12,0.0085,0.5833,-0.0079
+Point-in-time fundamentals (total return),composite_momentum_6m,6m,2025,4,-0.0597,0.0000,-0.0527
+Point-in-time fundamentals (total return),composite_value_growth,12m,2019,8,0.0337,0.7500,-0.0323
+Point-in-time fundamentals (total return),composite_value_growth,12m,2020,12,-0.1244,0.1667,-0.0841
+Point-in-time fundamentals (total return),composite_value_growth,12m,2021,12,-0.0976,0.0833,-0.0330
+Point-in-time fundamentals (total return),composite_value_growth,12m,2022,12,0.0639,0.8333,0.0258
+Point-in-time fundamentals (total return),composite_value_growth,12m,2023,12,0.0393,0.6667,0.0289
+Point-in-time fundamentals (total return),composite_value_growth,12m,2024,10,-0.0606,0.1000,-0.0300
+Point-in-time fundamentals (total return),composite_value_growth,6m,2019,8,0.0770,0.6250,0.0138
+Point-in-time fundamentals (total return),composite_value_growth,6m,2020,12,-0.0901,0.2500,-0.0498
+Point-in-time fundamentals (total return),composite_value_growth,6m,2021,12,-0.1047,0.0833,-0.0317
+Point-in-time fundamentals (total return),composite_value_growth,6m,2022,12,0.0508,0.7500,0.0105
+Point-in-time fundamentals (total return),composite_value_growth,6m,2023,12,0.0442,0.7500,0.0039
+Point-in-time fundamentals (total return),composite_value_growth,6m,2024,12,-0.0210,0.2500,-0.0082
+Point-in-time fundamentals (total return),composite_value_growth,6m,2025,4,-0.0548,0.2500,-0.0296
+Point-in-time fundamentals (total return),composite_value_growth_equal,12m,2019,8,0.0299,0.7500,-0.0200
+Point-in-time fundamentals (total return),composite_value_growth_equal,12m,2020,12,-0.0819,0.2500,-0.0478
+Point-in-time fundamentals (total return),composite_value_growth_equal,12m,2021,12,-0.0883,0.0000,-0.0448
+Point-in-time fundamentals (total return),composite_value_growth_equal,12m,2022,12,0.0761,0.8333,0.0452
+Point-in-time fundamentals (total return),composite_value_growth_equal,12m,2023,12,0.0466,0.6667,0.0032
+Point-in-time fundamentals (total return),composite_value_growth_equal,12m,2024,10,-0.0571,0.1000,-0.0074
+Point-in-time fundamentals (total return),composite_value_growth_equal,6m,2019,8,0.0566,0.6250,0.0111
+Point-in-time fundamentals (total return),composite_value_growth_equal,6m,2020,12,-0.0568,0.3333,-0.0373
+Point-in-time fundamentals (total return),composite_value_growth_equal,6m,2021,12,-0.0929,0.0833,-0.0313
+Point-in-time fundamentals (total return),composite_value_growth_equal,6m,2022,12,0.0557,0.7500,0.0120
+Point-in-time fundamentals (total return),composite_value_growth_equal,6m,2023,12,0.0500,0.7500,-0.0031
+Point-in-time fundamentals (total return),composite_value_growth_equal,6m,2024,12,-0.0139,0.4167,0.0135
+Point-in-time fundamentals (total return),composite_value_growth_equal,6m,2025,4,-0.0219,0.5000,-0.0290
+Point-in-time fundamentals (total return),input_cash_conversion,12m,2019,8,-0.1178,0.0000,-0.0870
+Point-in-time fundamentals (total return),input_cash_conversion,12m,2020,12,0.1017,0.9167,0.2001
+Point-in-time fundamentals (total return),input_cash_conversion,12m,2021,12,0.1194,1.0000,0.1602
+Point-in-time fundamentals (total return),input_cash_conversion,12m,2022,12,0.0810,1.0000,0.0968
+Point-in-time fundamentals (total return),input_cash_conversion,12m,2023,12,0.1107,1.0000,0.1916
+Point-in-time fundamentals (total return),input_cash_conversion,12m,2024,10,0.0349,0.9000,0.0355
+Point-in-time fundamentals (total return),input_cash_conversion,6m,2019,8,-0.0676,0.2500,-0.0430
+Point-in-time fundamentals (total return),input_cash_conversion,6m,2020,12,0.0681,0.6667,0.0853
+Point-in-time fundamentals (total return),input_cash_conversion,6m,2021,12,0.1136,0.9167,0.0786
+Point-in-time fundamentals (total return),input_cash_conversion,6m,2022,12,0.0541,0.8333,0.0500
+Point-in-time fundamentals (total return),input_cash_conversion,6m,2023,12,0.1013,1.0000,0.0993
+Point-in-time fundamentals (total return),input_cash_conversion,6m,2024,12,0.0366,0.8333,0.0318
+Point-in-time fundamentals (total return),input_cash_conversion,6m,2025,4,0.0060,0.5000,0.0126
+Point-in-time fundamentals (total return),input_earnings_yield,12m,2019,8,-0.1222,0.0000,-0.1314
+Point-in-time fundamentals (total return),input_earnings_yield,12m,2020,12,0.0856,0.7500,0.0719
+Point-in-time fundamentals (total return),input_earnings_yield,12m,2021,12,-0.0758,0.1667,0.0029
+Point-in-time fundamentals (total return),input_earnings_yield,12m,2022,12,0.1994,1.0000,0.1695
+Point-in-time fundamentals (total return),input_earnings_yield,12m,2023,12,0.1885,1.0000,0.1875
+Point-in-time fundamentals (total return),input_earnings_yield,12m,2024,10,0.0480,1.0000,0.0101
+Point-in-time fundamentals (total return),input_earnings_yield,6m,2019,8,-0.1906,0.0000,-0.0871
+Point-in-time fundamentals (total return),input_earnings_yield,6m,2020,12,0.0688,0.7500,0.0382
+Point-in-time fundamentals (total return),input_earnings_yield,6m,2021,12,-0.0485,0.2500,-0.0091
+Point-in-time fundamentals (total return),input_earnings_yield,6m,2022,12,0.0887,0.6667,0.0556
+Point-in-time fundamentals (total return),input_earnings_yield,6m,2023,12,0.1435,1.0000,0.0728
+Point-in-time fundamentals (total return),input_earnings_yield,6m,2024,12,0.0616,0.9167,0.0081
+Point-in-time fundamentals (total return),input_earnings_yield,6m,2025,4,-0.0586,0.0000,-0.0301
+Point-in-time fundamentals (total return),input_earnings_yield_vs_own,12m,2020,6,-0.1095,0.1667,0.0422
+Point-in-time fundamentals (total return),input_earnings_yield_vs_own,12m,2021,12,-0.0854,0.0833,-0.0423
+Point-in-time fundamentals (total return),input_earnings_yield_vs_own,12m,2022,12,0.0954,0.9167,0.0894
+Point-in-time fundamentals (total return),input_earnings_yield_vs_own,12m,2023,12,-0.0792,0.0833,0.0083
+Point-in-time fundamentals (total return),input_earnings_yield_vs_own,12m,2024,10,-0.0903,0.0000,-0.0747
+Point-in-time fundamentals (total return),input_earnings_yield_vs_own,6m,2020,6,-0.0630,0.3333,0.0314
+Point-in-time fundamentals (total return),input_earnings_yield_vs_own,6m,2021,12,-0.1026,0.0833,-0.0318
+Point-in-time fundamentals (total return),input_earnings_yield_vs_own,6m,2022,12,0.0258,0.7500,0.0137
+Point-in-time fundamentals (total return),input_earnings_yield_vs_own,6m,2023,12,-0.0164,0.3333,0.0336
+Point-in-time fundamentals (total return),input_earnings_yield_vs_own,6m,2024,12,-0.0557,0.3333,-0.0490
+Point-in-time fundamentals (total return),input_earnings_yield_vs_own,6m,2025,4,-0.0655,0.0000,-0.0319
+Point-in-time fundamentals (total return),input_ebitda_ev,12m,2019,8,-0.1260,0.0000,-0.0753
+Point-in-time fundamentals (total return),input_ebitda_ev,12m,2020,12,0.1719,1.0000,0.1468
+Point-in-time fundamentals (total return),input_ebitda_ev,12m,2021,12,0.0296,0.7500,0.0177
+Point-in-time fundamentals (total return),input_ebitda_ev,12m,2022,12,0.1846,1.0000,0.1460
+Point-in-time fundamentals (total return),input_ebitda_ev,12m,2023,12,0.2131,1.0000,0.3186
+Point-in-time fundamentals (total return),input_ebitda_ev,12m,2024,10,0.1048,1.0000,0.0453
+Point-in-time fundamentals (total return),input_ebitda_ev,6m,2019,8,-0.1934,0.0000,-0.0800
+Point-in-time fundamentals (total return),input_ebitda_ev,6m,2020,12,0.1379,0.8333,0.0571
+Point-in-time fundamentals (total return),input_ebitda_ev,6m,2021,12,0.0304,0.8333,-0.0058
+Point-in-time fundamentals (total return),input_ebitda_ev,6m,2022,12,0.0747,0.6667,0.0481
+Point-in-time fundamentals (total return),input_ebitda_ev,6m,2023,12,0.1588,1.0000,0.1181
+Point-in-time fundamentals (total return),input_ebitda_ev,6m,2024,12,0.1113,1.0000,0.0359
+Point-in-time fundamentals (total return),input_ebitda_ev,6m,2025,4,-0.0578,0.0000,-0.0214
+Point-in-time fundamentals (total return),input_ebitda_ev_vs_own,12m,2020,6,-0.1143,0.1667,-0.0554
+Point-in-time fundamentals (total return),input_ebitda_ev_vs_own,12m,2021,12,-0.1004,0.0833,-0.0480
+Point-in-time fundamentals (total return),input_ebitda_ev_vs_own,12m,2022,12,0.0402,0.5000,0.0681
+Point-in-time fundamentals (total return),input_ebitda_ev_vs_own,12m,2023,12,-0.1018,0.0833,0.0390
+Point-in-time fundamentals (total return),input_ebitda_ev_vs_own,12m,2024,10,-0.0681,0.3000,-0.0415
+Point-in-time fundamentals (total return),input_ebitda_ev_vs_own,6m,2020,6,-0.1046,0.1667,-0.0659
+Point-in-time fundamentals (total return),input_ebitda_ev_vs_own,6m,2021,12,-0.0998,0.1667,-0.0297
+Point-in-time fundamentals (total return),input_ebitda_ev_vs_own,6m,2022,12,0.0048,0.6667,0.0014
+Point-in-time fundamentals (total return),input_ebitda_ev_vs_own,6m,2023,12,-0.0596,0.1667,0.0365
+Point-in-time fundamentals (total return),input_ebitda_ev_vs_own,6m,2024,12,-0.0530,0.3333,-0.0241
+Point-in-time fundamentals (total return),input_ebitda_ev_vs_own,6m,2025,4,-0.0424,0.0000,-0.0207
+Point-in-time fundamentals (total return),input_eps_qoq,12m,2019,8,0.0324,0.6250,-0.0451
+Point-in-time fundamentals (total return),input_eps_qoq,12m,2020,12,-0.0078,0.3333,0.0387
+Point-in-time fundamentals (total return),input_eps_qoq,12m,2021,12,0.0634,0.8333,0.0253
+Point-in-time fundamentals (total return),input_eps_qoq,12m,2022,12,0.0262,0.6667,0.0322
+Point-in-time fundamentals (total return),input_eps_qoq,12m,2023,12,0.0632,1.0000,0.1011
+Point-in-time fundamentals (total return),input_eps_qoq,12m,2024,10,-0.0206,0.4000,0.0036
+Point-in-time fundamentals (total return),input_eps_qoq,6m,2019,8,0.0093,0.6250,-0.0434
+Point-in-time fundamentals (total return),input_eps_qoq,6m,2020,12,-0.0206,0.5000,0.0308
+Point-in-time fundamentals (total return),input_eps_qoq,6m,2021,12,0.0189,0.7500,-0.0027
+Point-in-time fundamentals (total return),input_eps_qoq,6m,2022,12,0.0271,0.5000,-0.0027
+Point-in-time fundamentals (total return),input_eps_qoq,6m,2023,12,0.0388,0.7500,0.0621
+Point-in-time fundamentals (total return),input_eps_qoq,6m,2024,12,-0.0055,0.5000,-0.0017
+Point-in-time fundamentals (total return),input_eps_qoq,6m,2025,4,0.0451,0.7500,0.0360
+Point-in-time fundamentals (total return),input_eps_yoy,12m,2019,8,0.0474,0.7500,0.0227
+Point-in-time fundamentals (total return),input_eps_yoy,12m,2020,12,-0.0754,0.0833,0.0189
+Point-in-time fundamentals (total return),input_eps_yoy,12m,2021,12,0.0228,0.6667,-0.0070
+Point-in-time fundamentals (total return),input_eps_yoy,12m,2022,12,0.0444,0.5833,0.0495
+Point-in-time fundamentals (total return),input_eps_yoy,12m,2023,12,0.0365,0.6667,0.0281
+Point-in-time fundamentals (total return),input_eps_yoy,12m,2024,10,-0.0505,0.3000,0.0022
+Point-in-time fundamentals (total return),input_eps_yoy,6m,2019,8,0.0892,0.7500,-0.0094
+Point-in-time fundamentals (total return),input_eps_yoy,6m,2020,12,-0.0475,0.2500,0.0098
+Point-in-time fundamentals (total return),input_eps_yoy,6m,2021,12,0.0495,0.8333,0.0101
+Point-in-time fundamentals (total return),input_eps_yoy,6m,2022,12,0.0358,0.7500,0.0109
+Point-in-time fundamentals (total return),input_eps_yoy,6m,2023,12,0.0371,0.7500,0.0196
+Point-in-time fundamentals (total return),input_eps_yoy,6m,2024,12,-0.0122,0.5000,0.0083
+Point-in-time fundamentals (total return),input_eps_yoy,6m,2025,4,0.0445,1.0000,0.0632
+Point-in-time fundamentals (total return),input_neg_de,12m,2019,8,0.1076,0.8750,-0.0436
+Point-in-time fundamentals (total return),input_neg_de,12m,2020,10,-0.1799,0.0000,-0.1877
+Point-in-time fundamentals (total return),input_neg_de,12m,2021,12,-0.0784,0.0000,-0.0254
+Point-in-time fundamentals (total return),input_neg_de,12m,2022,12,0.0064,0.5833,-0.0067
+Point-in-time fundamentals (total return),input_neg_de,12m,2023,12,0.0092,0.5833,0.0658
+Point-in-time fundamentals (total return),input_neg_de,12m,2024,10,-0.0836,0.0000,-0.0053
+Point-in-time fundamentals (total return),input_neg_de,6m,2019,8,0.1508,0.8750,0.0182
+Point-in-time fundamentals (total return),input_neg_de,6m,2020,10,-0.1283,0.2000,-0.1056
+Point-in-time fundamentals (total return),input_neg_de,6m,2021,12,-0.0743,0.1667,-0.0118
+Point-in-time fundamentals (total return),input_neg_de,6m,2022,12,0.0086,0.4167,-0.0084
+Point-in-time fundamentals (total return),input_neg_de,6m,2023,12,0.0123,0.5000,0.0588
+Point-in-time fundamentals (total return),input_neg_de,6m,2024,12,-0.0392,0.3333,-0.0002
+Point-in-time fundamentals (total return),input_neg_de,6m,2025,4,-0.0236,0.2500,0.0298
+Point-in-time fundamentals (total return),input_piotroski,12m,2019,8,-0.0596,0.1250,0.0777
+Point-in-time fundamentals (total return),input_piotroski,12m,2020,10,-0.0278,0.4000,0.0231
+Point-in-time fundamentals (total return),input_piotroski,12m,2021,12,-0.0707,0.0833,0.0455
+Point-in-time fundamentals (total return),input_piotroski,12m,2022,12,0.0732,0.8333,0.0148
+Point-in-time fundamentals (total return),input_piotroski,12m,2023,12,0.0369,0.9167,0.0275
+Point-in-time fundamentals (total return),input_piotroski,12m,2024,10,-0.0252,0.3000,-0.0229
+Point-in-time fundamentals (total return),input_piotroski,6m,2019,8,-0.0133,0.3750,0.0595
+Point-in-time fundamentals (total return),input_piotroski,6m,2020,10,-0.0580,0.1000,0.0443
+Point-in-time fundamentals (total return),input_piotroski,6m,2021,12,-0.0541,0.2500,0.0314
+Point-in-time fundamentals (total return),input_piotroski,6m,2022,12,0.0550,0.6667,0.0025
+Point-in-time fundamentals (total return),input_piotroski,6m,2023,12,0.0319,0.6667,0.0182
+Point-in-time fundamentals (total return),input_piotroski,6m,2024,12,0.0027,0.4167,-0.0106
+Point-in-time fundamentals (total return),input_piotroski,6m,2025,4,-0.0390,0.0000,-0.0115
+Point-in-time fundamentals (total return),input_roce,12m,2019,8,0.2101,1.0000,0.0506
+Point-in-time fundamentals (total return),input_roce,12m,2020,12,-0.2572,0.0833,-0.0710
+Point-in-time fundamentals (total return),input_roce,12m,2021,12,-0.1888,0.0000,-0.0617
+Point-in-time fundamentals (total return),input_roce,12m,2022,12,-0.1071,0.1667,-0.0662
+Point-in-time fundamentals (total return),input_roce,12m,2023,12,-0.0658,0.1667,-0.0254
+Point-in-time fundamentals (total return),input_roce,12m,2024,10,0.0159,0.8000,-0.0324
+Point-in-time fundamentals (total return),input_roce,6m,2019,8,0.2184,1.0000,0.0572
+Point-in-time fundamentals (total return),input_roce,6m,2020,12,-0.1814,0.1667,-0.0441
+Point-in-time fundamentals (total return),input_roce,6m,2021,12,-0.1569,0.0833,-0.0434
+Point-in-time fundamentals (total return),input_roce,6m,2022,12,-0.0288,0.3333,-0.0172
+Point-in-time fundamentals (total return),input_roce,6m,2023,12,-0.1068,0.0833,0.0025
+Point-in-time fundamentals (total return),input_roce,6m,2024,12,0.0374,0.6667,-0.0237
+Point-in-time fundamentals (total return),input_roce,6m,2025,4,-0.0637,0.0000,0.0082
+Point-in-time fundamentals (total return),input_sales_cagr_3y,12m,2019,8,0.1320,1.0000,0.1176
+Point-in-time fundamentals (total return),input_sales_cagr_3y,12m,2020,12,0.1088,0.9167,0.2376
+Point-in-time fundamentals (total return),input_sales_cagr_3y,12m,2021,12,-0.0948,0.0833,-0.0984
+Point-in-time fundamentals (total return),input_sales_cagr_3y,12m,2022,12,-0.1181,0.0000,-0.0754
+Point-in-time fundamentals (total return),input_sales_cagr_3y,12m,2023,12,-0.1241,0.0000,0.0172
+Point-in-time fundamentals (total return),input_sales_cagr_3y,12m,2024,10,0.0513,0.7000,0.0125
+Point-in-time fundamentals (total return),input_sales_cagr_3y,6m,2019,8,0.0692,0.7500,0.0245
+Point-in-time fundamentals (total return),input_sales_cagr_3y,6m,2020,12,0.0993,0.8333,0.1398
+Point-in-time fundamentals (total return),input_sales_cagr_3y,6m,2021,12,-0.0562,0.2500,-0.0316
+Point-in-time fundamentals (total return),input_sales_cagr_3y,6m,2022,12,-0.0841,0.0000,-0.0579
+Point-in-time fundamentals (total return),input_sales_cagr_3y,6m,2023,12,-0.1098,0.0000,0.0211
+Point-in-time fundamentals (total return),input_sales_cagr_3y,6m,2024,12,0.0395,0.5833,-0.0074
+Point-in-time fundamentals (total return),input_sales_cagr_3y,6m,2025,4,0.0075,0.5000,0.0334
+Point-in-time fundamentals (total return),input_sales_qoq,12m,2019,8,-0.0253,0.3750,-0.0838
+Point-in-time fundamentals (total return),input_sales_qoq,12m,2020,12,-0.0194,0.5000,-0.0310
+Point-in-time fundamentals (total return),input_sales_qoq,12m,2021,12,0.0433,0.7500,0.0573
+Point-in-time fundamentals (total return),input_sales_qoq,12m,2022,12,-0.0127,0.4167,0.0364
+Point-in-time fundamentals (total return),input_sales_qoq,12m,2023,12,0.0612,0.9167,0.1333
+Point-in-time fundamentals (total return),input_sales_qoq,12m,2024,10,-0.0325,0.3000,-0.0211
+Point-in-time fundamentals (total return),input_sales_qoq,6m,2019,8,0.0220,0.6250,-0.0288
+Point-in-time fundamentals (total return),input_sales_qoq,6m,2020,12,-0.0311,0.4167,-0.0059
+Point-in-time fundamentals (total return),input_sales_qoq,6m,2021,12,0.0184,0.5833,0.0264
+Point-in-time fundamentals (total return),input_sales_qoq,6m,2022,12,0.0105,0.5833,0.0215
+Point-in-time fundamentals (total return),input_sales_qoq,6m,2023,12,0.0460,0.7500,0.0777
+Point-in-time fundamentals (total return),input_sales_qoq,6m,2024,12,-0.0382,0.0833,-0.0075
+Point-in-time fundamentals (total return),input_sales_qoq,6m,2025,4,0.0864,1.0000,0.0458
+Point-in-time fundamentals (total return),input_sales_yoy,12m,2019,8,0.0537,0.6250,0.0542
+Point-in-time fundamentals (total return),input_sales_yoy,12m,2020,12,-0.0986,0.0833,-0.0094
+Point-in-time fundamentals (total return),input_sales_yoy,12m,2021,12,-0.0166,0.3333,-0.0074
+Point-in-time fundamentals (total return),input_sales_yoy,12m,2022,12,-0.0341,0.3333,-0.0405
+Point-in-time fundamentals (total return),input_sales_yoy,12m,2023,12,-0.0046,0.4167,-0.0172
+Point-in-time fundamentals (total return),input_sales_yoy,12m,2024,10,-0.0217,0.4000,0.0427
+Point-in-time fundamentals (total return),input_sales_yoy,6m,2019,8,0.1171,1.0000,-0.0011
+Point-in-time fundamentals (total return),input_sales_yoy,6m,2020,12,-0.0332,0.2500,-0.0072
+Point-in-time fundamentals (total return),input_sales_yoy,6m,2021,12,0.0260,0.7500,0.0088
+Point-in-time fundamentals (total return),input_sales_yoy,6m,2022,12,0.0086,0.5000,0.0050
+Point-in-time fundamentals (total return),input_sales_yoy,6m,2023,12,0.0174,0.8333,0.0219
+Point-in-time fundamentals (total return),input_sales_yoy,6m,2024,12,-0.0148,0.4167,0.0235
+Point-in-time fundamentals (total return),input_sales_yoy,6m,2025,4,0.0800,1.0000,0.0253
+Point-in-time fundamentals (total return),pct_mohanram,12m,2019,4,0.2506,1.0000,0.0747
+Point-in-time fundamentals (total return),pct_mohanram,12m,2020,10,-0.0896,0.2000,-0.1993
+Point-in-time fundamentals (total return),pct_mohanram,12m,2021,12,-0.1109,0.0000,-0.0435
+Point-in-time fundamentals (total return),pct_mohanram,12m,2022,12,-0.0011,0.5833,-0.0787
+Point-in-time fundamentals (total return),pct_mohanram,12m,2023,12,-0.1138,0.0000,-0.1181
+Point-in-time fundamentals (total return),pct_mohanram,12m,2024,10,0.0289,0.7000,-0.0025
+Point-in-time fundamentals (total return),pct_mohanram,6m,2019,4,0.3173,1.0000,0.1054
+Point-in-time fundamentals (total return),pct_mohanram,6m,2020,10,-0.0361,0.3000,-0.0694
+Point-in-time fundamentals (total return),pct_mohanram,6m,2021,12,-0.0750,0.1667,-0.0234
+Point-in-time fundamentals (total return),pct_mohanram,6m,2022,12,0.0318,0.7500,-0.0156
+Point-in-time fundamentals (total return),pct_mohanram,6m,2023,12,-0.1146,0.0000,-0.0670
+Point-in-time fundamentals (total return),pct_mohanram,6m,2024,12,0.0355,0.7500,0.0012
+Point-in-time fundamentals (total return),pct_mohanram,6m,2025,4,-0.1054,0.0000,-0.0211
+Point-in-time fundamentals (total return),pct_momentum,12m,2019,8,0.0986,0.8750,0.2136
+Point-in-time fundamentals (total return),pct_momentum,12m,2020,12,-0.1041,0.3333,0.0819
+Point-in-time fundamentals (total return),pct_momentum,12m,2021,12,0.0748,0.7500,0.0468
+Point-in-time fundamentals (total return),pct_momentum,12m,2022,12,-0.0143,0.4167,0.0256
+Point-in-time fundamentals (total return),pct_momentum,12m,2023,12,0.1681,1.0000,0.0914
+Point-in-time fundamentals (total return),pct_momentum,12m,2024,10,0.0088,0.4000,-0.0070
+Point-in-time fundamentals (total return),pct_momentum,6m,2019,8,0.1670,1.0000,0.1048
+Point-in-time fundamentals (total return),pct_momentum,6m,2020,12,-0.0583,0.4167,0.0990
+Point-in-time fundamentals (total return),pct_momentum,6m,2021,12,0.0918,0.9167,0.0144
+Point-in-time fundamentals (total return),pct_momentum,6m,2022,12,0.0239,0.5833,0.0087
+Point-in-time fundamentals (total return),pct_momentum,6m,2023,12,0.1029,0.9167,0.0555
+Point-in-time fundamentals (total return),pct_momentum,6m,2024,12,-0.0114,0.4167,-0.0146
+Point-in-time fundamentals (total return),pct_momentum,6m,2025,4,-0.0635,0.2500,-0.0248
+Point-in-time fundamentals (total return),pct_quality,12m,2019,8,0.0461,0.7500,0.0122
+Point-in-time fundamentals (total return),pct_quality,12m,2020,12,-0.1835,0.0000,-0.1725
+Point-in-time fundamentals (total return),pct_quality,12m,2021,12,-0.1073,0.0000,-0.0417
+Point-in-time fundamentals (total return),pct_quality,12m,2022,12,0.0231,0.5833,-0.0285
+Point-in-time fundamentals (total return),pct_quality,12m,2023,12,0.0397,0.8333,0.0261
+Point-in-time fundamentals (total return),pct_quality,12m,2024,10,-0.0406,0.1000,-0.0417
+Point-in-time fundamentals (total return),pct_quality,6m,2019,8,0.1069,0.7500,0.0359
+Point-in-time fundamentals (total return),pct_quality,6m,2020,12,-0.1517,0.0833,-0.0655
+Point-in-time fundamentals (total return),pct_quality,6m,2021,12,-0.0974,0.0833,-0.0123
+Point-in-time fundamentals (total return),pct_quality,6m,2022,12,0.0360,0.8333,-0.0052
+Point-in-time fundamentals (total return),pct_quality,6m,2023,12,0.0221,0.6667,0.0280
+Point-in-time fundamentals (total return),pct_quality,6m,2024,12,0.0110,0.4167,-0.0122
+Point-in-time fundamentals (total return),pct_quality,6m,2025,4,-0.0629,0.0000,-0.0111
+Point-in-time fundamentals (total return),pct_reported_growth,12m,2019,8,0.0710,0.6250,0.1503
+Point-in-time fundamentals (total return),pct_reported_growth,12m,2020,12,-0.0300,0.3333,0.0709
+Point-in-time fundamentals (total return),pct_reported_growth,12m,2021,12,-0.0012,0.5833,0.0120
+Point-in-time fundamentals (total return),pct_reported_growth,12m,2022,12,-0.0373,0.3333,0.0015
+Point-in-time fundamentals (total return),pct_reported_growth,12m,2023,12,0.0092,0.6667,0.0200
+Point-in-time fundamentals (total return),pct_reported_growth,12m,2024,10,-0.0212,0.5000,0.0209
+Point-in-time fundamentals (total return),pct_reported_growth,6m,2019,8,0.1006,0.6250,0.0747
+Point-in-time fundamentals (total return),pct_reported_growth,6m,2020,12,-0.0160,0.5000,0.0799
+Point-in-time fundamentals (total return),pct_reported_growth,6m,2021,12,0.0199,0.5833,-0.0013
+Point-in-time fundamentals (total return),pct_reported_growth,6m,2022,12,-0.0057,0.3333,-0.0127
+Point-in-time fundamentals (total return),pct_reported_growth,6m,2023,12,0.0088,0.7500,0.0176
+Point-in-time fundamentals (total return),pct_reported_growth,6m,2024,12,-0.0066,0.3333,0.0113
+Point-in-time fundamentals (total return),pct_reported_growth,6m,2025,4,0.1131,1.0000,0.0838
+Point-in-time fundamentals (total return),pct_valuation,12m,2019,8,-0.1294,0.0000,-0.1338
+Point-in-time fundamentals (total return),pct_valuation,12m,2020,12,0.0943,0.6667,0.0950
+Point-in-time fundamentals (total return),pct_valuation,12m,2021,12,-0.0636,0.1667,-0.0259
+Point-in-time fundamentals (total return),pct_valuation,12m,2022,12,0.1708,1.0000,0.1690
+Point-in-time fundamentals (total return),pct_valuation,12m,2023,12,0.0731,0.8333,0.0340
+Point-in-time fundamentals (total return),pct_valuation,12m,2024,10,0.0050,0.7000,-0.0502
+Point-in-time fundamentals (total return),pct_valuation,6m,2019,8,-0.1948,0.0000,-0.0860
+Point-in-time fundamentals (total return),pct_valuation,6m,2020,12,0.0641,0.7500,0.0339
+Point-in-time fundamentals (total return),pct_valuation,6m,2021,12,-0.0606,0.1667,-0.0282
+Point-in-time fundamentals (total return),pct_valuation,6m,2022,12,0.0750,0.8333,0.0490
+Point-in-time fundamentals (total return),pct_valuation,6m,2023,12,0.0724,0.9167,0.0196
+Point-in-time fundamentals (total return),pct_valuation,6m,2024,12,0.0325,0.7500,-0.0220
+Point-in-time fundamentals (total return),pct_valuation,6m,2025,4,-0.0652,0.0000,-0.0386

@@ -1,0 +1,14 @@
+statement,filing_rule,periods,share_of_statement
+balance_sheet,covid_deadline,663,0.0839
+balance_sheet,deadline,3629,0.4594
+balance_sheet,reported,3608,0.4567
+cash_flow,annual_report_deadline,3074,0.3919
+cash_flow,covid_deadline,657,0.0838
+cash_flow,deadline,519,0.0662
+cash_flow,reported,3594,0.4582
+profit_loss,covid_deadline,141,0.0178
+profit_loss,deadline,1003,0.1270
+profit_loss,reported,6756,0.8552
+quarterly,covid_deadline,104,0.0037
+quarterly,deadline,1509,0.0539
+quarterly,reported,26408,0.9424

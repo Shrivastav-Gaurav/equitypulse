@@ -1,0 +1,7 @@
+input,meaning,value,within_sector_percentile
+ret_1m,1-month return (21 trading days),0.1381,92.3077
+ret_3m,3-month return (63),0.1558,84.6154
+ret_6m,6-month return (126),0.5225,84.6154
+dist_52w_high,Distance from 52-week high,-0.0143,100.0000
+trend_template,Trend template checks met (of 4),4.0000,88.4615
+breakout,20-day breakout on 1.5x volume (1 = yes),0.0000,50.0000

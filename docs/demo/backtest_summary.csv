@@ -1,0 +1,5 @@
+series,total_return,cagr,volatility,max_drawdown
+"Momentum top 5, after costs and STCG",1.6852,0.1644,0.2587,-0.4356
+"Momentum top 5, after costs, before tax",2.3473,0.2047,0.2525,-0.4064
+Nifty 500 TRI,1.5869,0.1577,0.1762,-0.3811
+Nifty200 Momentum 30 TRI,1.9724,0.1828,0.2091,-0.3396
