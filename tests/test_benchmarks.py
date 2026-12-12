@@ -157,3 +157,19 @@ def test_a_benchmark_day_without_tri_fails_loudly(db_session):
 
 def test_launch_dates_are_nses():
     assert LAUNCH_DATES["NIFTY500VALUE50"] == dt.date(2018, 10, 24)
+
+
+def test_an_extra_index_can_be_loaded_by_name(db_session):
+    def fetch(endpoint, name, start, end):
+        assert name == "NIFTY200 MOMENTUM 30"
+        return recorded(endpoint, "NIFTY500 Value 50")  # any recorded page will do
+
+    result = load_benchmarks(db_session, START, END, fetch=fetch, now=NOW,
+                             indices={"NIFTY200MOMENTUM30": "NIFTY200 MOMENTUM 30"})
+    assert [r.index_name for r in result.indices] == ["NIFTY200MOMENTUM30"]
+    assert db_session.get(IndexLevel, ("NIFTY200MOMENTUM30", dt.date(2019, 1, 4))).tri_close
+
+
+def test_momentum_30_before_its_launch_is_flagged_back_calculated():
+    note = back_calculated_note("NIFTY200MOMENTUM30", dt.date(2019, 5, 31), dt.date(2025, 11, 28))
+    assert note is not None and "2020-08-25" in note

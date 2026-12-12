@@ -7,7 +7,7 @@ value is counted as a conflict. The two sources' price closes are compared as a 
 """
 
 import datetime as dt
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 import pandas as pd
 from pydantic import BaseModel, Field
@@ -59,13 +59,15 @@ def load_benchmarks(
     *,
     fetch: Fetch = fetch_niftyindices,
     now: dt.datetime | None = None,
+    indices: Mapping[str, str] = BENCHMARKS,
 ) -> BenchmarksResult:
     """Fetch both series for each benchmark, store the raw responses, then fill. An index
-    whose fetch fails or returns no TRI is listed in `failed` and the run is DEGRADED."""
+    whose fetch fails or returns no TRI is listed in `failed` and the run is DEGRADED.
+    `indices` ({ours: niftyindices name}) loads others, e.g. a comparison index for a demo."""
     result = BenchmarksResult()
     with AuditContext(session, job=JOB, source=NIFTYINDICES_SOURCE, as_of=today_ist(now),
                       now=now) as ctx:
-        for ours, theirs in BENCHMARKS.items():
+        for ours, theirs in indices.items():
             try:
                 texts = {ep: fetch(ep, theirs, start, end) for ep in (TRI_ENDPOINT, PRICE_ENDPOINT)}
                 tri = parse_niftyindices(texts[TRI_ENDPOINT], TRI_ENDPOINT)
@@ -96,7 +98,10 @@ def load_benchmarks(
 # NSE's index launch dates (factsheet "Launch Date"); values before them are NSE's
 # back-calculation from the base date, not a live index. Nifty500 Value 50: base 2005-04-01,
 # launched 2018-10-24 (niftyindices.com/Factsheet/FactsheetNIFTY500Value50.pdf, read 2026-12-02).
-LAUNCH_DATES: dict[str, dt.date] = {"NIFTY500VALUE50": dt.date(2018, 10, 24)}
+# Nifty200 Momentum 30: base 2005-04-01, launched 2020-08-25 (NSE Indices press release
+# ind_prs25082020, read 2026-12-12).
+LAUNCH_DATES: dict[str, dt.date] = {"NIFTY500VALUE50": dt.date(2018, 10, 24),
+                                    "NIFTY200MOMENTUM30": dt.date(2020, 8, 25)}
 ALWAYS = "NIFTY500"  # every benchmark is shown alongside Nifty 500 TRI (decided 2026-12-02)
 
 

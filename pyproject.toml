@@ -22,7 +22,12 @@ dependencies = [
 ep = "equitypulse.cli:app"
 
 [dependency-groups]
-dev = ["pytest>=8.0", "ruff>=0.5", "respx>=0.21"]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.5",
+    "respx>=0.21",
+    "matplotlib>=3.11.2",
+]
 
 [build-system]
 requires = ["hatchling"]
